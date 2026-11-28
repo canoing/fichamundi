@@ -24,7 +24,7 @@
                 </button>
                 <div id="acceso-moderacion" hidden>
                     <h2>Acceso de moderadores</h2>
-                    <p class="inicio-descripcion">Ingresa la clave de moderador para mostrar las acciones de revisión en esta página.</p>
+                    <p class="inicio-descripcion">Ingresa la clave de moderador para mostrar las acciones de revisión y confirmar o cancelar cambios en el JSON.</p>
                     <form id="formulario-acceso">
                         <div class="campo">
                             <label for="clave-moderador">Clave de moderador</label>
@@ -41,7 +41,7 @@
                     <div class="acciones">
                         <button id="cerrar-sesion" class="btn btn-secondary" type="button">Ocultar acciones</button>
                     </div>
-                    <p class="inicio-descripcion">Las acciones para aprobar, desaprobar y comentar aparecen dentro de cada plantilla pendiente.</p>
+                    <p class="inicio-descripcion">Las acciones para aprobar, desaprobar y comentar aparecen dentro de cada plantilla pendiente. En “Plantilla de la vergueza”, Confirmar guarda el JSON en la base de datos si ya está pendiente; si está aprobada o rechazada, solo lo cambia en este navegador, sin crear otra plantilla. Cancelar recupera el país original de la vista local.</p>
                 </div>
             </section>
 
@@ -94,6 +94,11 @@
                         <div id="lista-plantillas-otras" class="opciones-modulo"></div>
                     </section>
                 </div>
+                <section class="plantilla-categoria">
+                    <h3>Plantilla de la vergueza</h3>
+                    <p class="inicio-descripcion">plantillas para borra.</p>
+                    <div id="lista-plantillas-verguenza" class="opciones-modulo"></div>
+                </section>
             </section>
 
                <section class="seccion">

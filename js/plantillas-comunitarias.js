@@ -21,10 +21,15 @@ const moderatorStatus = document.getElementById('estado-moderador');
 const moderatorPanel = document.getElementById('panel-moderacion');
 const legacyForm = document.getElementById('formulario-viejo-valky');
 const legacyStatus = document.getElementById('estado-viejo-valky');
+const shameList = document.getElementById('lista-plantillas-verguenza');
+const shameCountry = 'verguesa';
+const shameStorageKey = 'plantillas-comunitarias-verguenza';
 
 let templates = [];
 let commentsByTemplate = new Map();
 let refutationsByTemplate = new Map();
+let locallyConfirmedShameTemplateIds = new Set();
+let pendingShameTemplateCountries = new Map();
 let moderatorKey = '';
 
 function showStatus(element, message, isError = false) {
@@ -97,6 +102,48 @@ function getTemplateTitle(template) {
 
 function normalizeCountry(country) {
     return String(country || '').trim().toLocaleLowerCase('es');
+}
+
+function readLocalShameState() {
+    const storedState = localStorage.getItem(shameStorageKey);
+    if (!storedState) return { confirmed: new Set(), pending: new Map() };
+
+    const parsedState = JSON.parse(storedState);
+    if (Array.isArray(parsedState)
+        && parsedState.every(templateId => typeof templateId === 'string')) {
+        return { confirmed: new Set(parsedState), pending: new Map() };
+    }
+    const confirmedGroups = [
+        parsedState?.confirmed || [],
+        parsedState?.submitted || [],
+        parsedState?.locallyConfirmed || []
+    ];
+    if (!parsedState
+        || confirmedGroups.some(group => !Array.isArray(group)
+            || group.some(templateId => typeof templateId !== 'string'))
+        || !parsedState.pending
+        || typeof parsedState.pending !== 'object'
+        || Array.isArray(parsedState.pending)
+        || Object.values(parsedState.pending).some(country => typeof country !== 'string')) {
+        throw new Error('El registro local de plantillas marcadas tiene un formato inválido.');
+    }
+    return {
+        confirmed: new Set(confirmedGroups.flat()),
+        pending: new Map(Object.entries(parsedState.pending))
+    };
+}
+
+function saveLocalShameState(pending, confirmed = locallyConfirmedShameTemplateIds) {
+    localStorage.setItem(shameStorageKey, JSON.stringify({
+        pending: Object.fromEntries(pending),
+        locallyConfirmed: [...confirmed]
+    }));
+    locallyConfirmedShameTemplateIds = confirmed;
+    pendingShameTemplateCountries = pending;
+}
+
+function isShameContent(content) {
+    return normalizeCountry(content?.pais) === shameCountry;
 }
 
 function getModuleOriginLabel(module, country) {
@@ -483,6 +530,113 @@ function createTemplateCard(template) {
     const content = document.createElement('div');
     content.className = 'plantilla-contenido';
     content.append(createTemplatePreview(template.content, template.country));
+    const shameButton = createElement('button', 'Borrar', 'btn btn-secondary');
+    shameButton.type = 'button';
+    shameButton.disabled = normalizeCountry(template.country) === shameCountry
+        || isShameContent(template.content)
+        || locallyConfirmedShameTemplateIds.has(template.id)
+        || pendingShameTemplateCountries.has(template.id);
+    shameButton.addEventListener('click', () => {
+        if (shameButton.disabled) return;
+        try {
+            const pending = new Map(pendingShameTemplateCountries);
+            pending.set(template.id, template.country);
+            saveLocalShameState(pending, new Set(locallyConfirmedShameTemplateIds));
+            template.country = shameCountry;
+            renderCountryOptions();
+            renderTemplates();
+            showStatus(listStatus, 'Plantilla movida a la sección para confirmación local.');
+        } catch (error) {
+            showStatus(listStatus, `No se pudo mover la plantilla localmente: ${error.message}`, true);
+        }
+    });
+    content.append(shameButton);
+    if (pendingShameTemplateCountries.has(template.id) && !isShameContent(template.content)) {
+        if (moderatorKey) {
+            const shameActions = createElement('div', undefined, 'acciones');
+            const confirmButton = createElement('button', 'Confirmar', 'btn btn-primary');
+            confirmButton.type = 'button';
+            confirmButton.addEventListener('click', async () => {
+                confirmButton.disabled = true;
+                let savedToDatabase = false;
+                try {
+                    const updatedContent = { pais: shameCountry };
+                    const pending = new Map(pendingShameTemplateCountries);
+                    pending.delete(template.id);
+                    if (template.status === 'pending') {
+                        const { error } = await supabase.rpc('update_pending_template_content', {
+                            p_template_id: template.id,
+                            p_content: updatedContent,
+                            p_moderator_key: moderatorKey
+                        });
+                        if (error) throw error;
+                        savedToDatabase = true;
+                        saveLocalShameState(pending, new Set(locallyConfirmedShameTemplateIds));
+                        template.content = updatedContent;
+                        template.country = shameCountry;
+                        renderTemplates();
+                        showStatus(listStatus, 'JSON reemplazado por { "pais": "verguesa" } en la base de datos.');
+                    } else {
+                        const confirmed = new Set(locallyConfirmedShameTemplateIds);
+                        confirmed.add(template.id);
+                        saveLocalShameState(pending, confirmed);
+                        template.content = updatedContent;
+                        template.country = shameCountry;
+                        renderTemplates();
+                        showStatus(listStatus, 'JSON cambiado solo en este navegador; no se creó otra plantilla ni se modificó la base de datos.');
+                    }
+                } catch (error) {
+                    if (savedToDatabase) {
+                        pendingShameTemplateCountries.delete(template.id);
+                        template.content = { pais: shameCountry };
+                        template.country = shameCountry;
+                        renderTemplates();
+                    }
+                    showStatus(
+                        listStatus,
+                        savedToDatabase
+                            ? `El JSON se guardó en la base de datos, pero no se pudo actualizar el estado local: ${error.message}`
+                            : `No se pudo confirmar el cambio: ${error.message}`,
+                        true
+                    );
+                } finally {
+                    confirmButton.disabled = false;
+                }
+            });
+            const cancelButton = createElement('button', 'Cancelar', 'btn btn-secondary');
+            cancelButton.type = 'button';
+            cancelButton.addEventListener('click', () => {
+                try {
+                    const pending = new Map(pendingShameTemplateCountries);
+                    const originalCountry = pending.get(template.id);
+                    pending.delete(template.id);
+                    saveLocalShameState(pending, new Set(locallyConfirmedShameTemplateIds));
+                    template.country = originalCountry;
+                    renderCountryOptions();
+                    renderTemplates();
+                    showStatus(listStatus, 'Cambio cancelado; se recuperó el país original.');
+                } catch (error) {
+                    showStatus(listStatus, `No se pudo cancelar el cambio local: ${error.message}`, true);
+                }
+            });
+            shameActions.append(confirmButton, cancelButton);
+            content.append(shameActions);
+        } else {
+            content.append(createElement(
+                'p',
+                'Pendiente de confirmación. Inicia sesión como moderador para confirmar o cancelar.',
+                'inicio-descripcion'
+            ));
+        }
+    } else if (locallyConfirmedShameTemplateIds.has(template.id)) {
+        content.append(createElement(
+            'p',
+            'Cambio de JSON guardado localmente en este navegador.',
+            'inicio-descripcion'
+        ));
+    } else if (isShameContent(template.content)) {
+        content.append(createElement('p', 'JSON confirmado en la base de datos.', 'inicio-descripcion'));
+    }
     const refutationInfo = getTemplateRefutationInfo(template);
     if (refutationInfo) {
         const reason = createElement('p', undefined, 'inicio-descripcion');
@@ -622,14 +776,20 @@ function renderTemplates() {
         && (moderatorKey || template.status !== 'approved'
             || !isOldValky(template.content) || template.content.destino !== 'modulo')
     );
+    const shamedTemplates = visibleTemplates.filter(
+        template => normalizeCountry(template.country) === shameCountry
+    );
+    const regularTemplates = visibleTemplates.filter(
+        template => normalizeCountry(template.country) !== shameCountry
+    );
 
     const groupedTemplates = Object.fromEntries(
         Object.keys(templateLists).map(category => [category, []])
     );
     const firstPendingTemplateId = moderatorKey
-        ? visibleTemplates.find(template => template.status === 'pending')?.id
+        ? regularTemplates.find(template => template.status === 'pending')?.id
         : undefined;
-    visibleTemplates.forEach(template => {
+    regularTemplates.forEach(template => {
         groupedTemplates[getTemplateCategory(template)].push(template);
     });
     Object.entries(templateLists).forEach(([category, list]) => {
@@ -674,6 +834,12 @@ function renderTemplates() {
             list.append(createElement('p', 'No hay plantillas para los filtros seleccionados.'));
         }
     });
+    shameList.replaceChildren();
+    if (shamedTemplates.length) {
+        shamedTemplates.forEach(template => shameList.append(createTemplateCard(template)));
+    } else {
+        shameList.append(createElement('p', 'No hay plantillas en esta sección para los filtros seleccionados.'));
+    }
 }
 
 function renderCountryOptions() {
@@ -699,6 +865,14 @@ function renderCountryOptions() {
 
 async function refreshTemplates() {
     showStatus(listStatus, 'Cargando plantillas...');
+    try {
+        const localShameState = readLocalShameState();
+        locallyConfirmedShameTemplateIds = localShameState.confirmed;
+        pendingShameTemplateCountries = localShameState.pending;
+    } catch (error) {
+        showStatus(listStatus, `No se pudieron leer los cambios locales: ${error.message}`, true);
+        return false;
+    }
     const loadedTemplates = [];
     const batchSize = 500;
     let offset = 0;
@@ -731,6 +905,17 @@ async function refreshTemplates() {
     templates = loadedTemplates
         .filter(template => !isTemplateRefutation(template)
             && !(template.status === 'rejected' && supersededTemplateIds.has(template.id)));
+    templates.forEach(template => {
+        if (isShameContent(template.content)) {
+            pendingShameTemplateCountries.delete(template.id);
+            template.country = shameCountry;
+        } else if (locallyConfirmedShameTemplateIds.has(template.id)) {
+            template.content = { pais: shameCountry };
+            template.country = shameCountry;
+        } else if (pendingShameTemplateCountries.has(template.id)) {
+            template.country = shameCountry;
+        }
+    });
 
     const templateIds = templates.map(template => template.id);
     commentsByTemplate = new Map();
