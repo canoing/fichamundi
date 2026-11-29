@@ -614,6 +614,28 @@ main {
     border-left: 4px solid #2d5a7b;
 }
 
+.opcion-modulo > summary {
+    cursor: pointer;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.opcion-modulo > summary > strong {
+    color: #1a3a52;
+}
+
+.opcion-modulo > summary .inicio-estado {
+    margin: 2px 4px;
+}
+
+.opcion-modulo > .plantilla-contenido {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #dce4ea;
+}
+
 .modulo-topline {
     display: flex;
     align-items: center;
@@ -1536,6 +1558,14 @@ html[data-theme="prinz"] .stat-box-pl {
     color: #f1f5f9;
 }
 
+html[data-theme="prinz"] .opcion-modulo .info-label {
+    color: #d7e3ef;
+}
+
+html[data-theme="prinz"] .opcion-modulo .info-value {
+    color: #b9dcff;
+}
+
 html[data-theme="prinz"] .modulo-categoria {
     background: #141a22;
     border-color: #3c4a5a;
@@ -1789,6 +1819,10 @@ html[data-theme="prinz"] main .plantilla-categoria > h3,
 html[data-theme="prinz"] main .plantilla-categoria > summary,
 html[data-theme="prinz"] main .modulo-categoria-lista > h3,
 html[data-theme="prinz"] main .modulo-categoria-lista > summary {
+    color: #b9dcff;
+}
+
+html[data-theme="prinz"] main .opcion-modulo > summary > strong {
     color: #b9dcff;
 }
 

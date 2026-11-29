@@ -197,6 +197,8 @@ function humanizeKey(key) {
         coste: 'Coste',
         costo: 'Coste',
         coste_de_produccion: 'Coste de producción',
+        tipo_blindaje: 'Tipo de blindaje',
+        estilo_blindaje: 'Tipo de blindaje',
         ataque_pl_total: 'Ataque (P/L)',
         dano_submarino: 'Daño submarino',
         defensa_pl_total: 'Defensa (P/L)',
@@ -403,6 +405,34 @@ function createTemplatePreview(content, country) {
     }
     if (previewStats && selected && !previewStats.ataque_pl_total) {
         previewStats.ataque_pl_total = calculateNavalAttackTotal(selected);
+    }
+    const tankChassis = selected?.chasis;
+    const isTankPublication = Boolean(
+        tankChassis
+        || previewStats?.estilo_blindaje
+        || previewStats?.tipo_blindaje
+    );
+    if (isTankPublication) {
+        const armorType = previewStats?.estilo_blindaje
+            || previewStats?.tipo_blindaje
+            || tankChassis?.tipo_blindaje
+            || '';
+        if (armorType) {
+            previewStats = Object.fromEntries(
+                Object.entries(previewStats || {}).flatMap(([key, value]) => {
+                    if (key === 'valido') {
+                        return [['estilo_blindaje', armorType]];
+                    }
+                    if (key === 'estilo_blindaje' || key === 'tipo_blindaje') {
+                        return [];
+                    }
+                    return [[key, value]];
+                })
+            );
+            if (!Object.prototype.hasOwnProperty.call(previewStats, 'estilo_blindaje')) {
+                previewStats.estilo_blindaje = armorType;
+            }
+        }
     }
     const statsGrid = createStatsGrid(previewStats || (Array.isArray(content) ? content[0] : null));
     if (statsGrid) preview.append(statsGrid);

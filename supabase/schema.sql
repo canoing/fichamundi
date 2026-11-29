@@ -265,6 +265,7 @@ create policy "Anyone can submit custom modules for review"
                   and previous.vehicle = custom_modules.vehicle
                   and previous.module_type = custom_modules.module_type
                   and previous.country = custom_modules.country
+                  and previous.content ->> 'nombre' = custom_modules.content ->> 'nombre'
                   and previous.status = 'approved'
                   and previous.is_current
             )
@@ -329,6 +330,7 @@ set search_path = ''
 as $$
 declare
     pending_module public.custom_modules%rowtype;
+    original_module public.custom_modules%rowtype;
 begin
     if p_status is null or p_status not in ('approved', 'rejected') then
         raise exception 'Invalid review status.' using errcode = '22023';
@@ -359,10 +361,45 @@ begin
         raise exception 'Module not found or no longer pending.' using errcode = 'P0002';
     end if;
 
+    if pending_module.revision_of is not null then
+        select *
+        into original_module
+        from public.custom_modules
+        where id = pending_module.revision_of
+          and status = 'approved'
+          and is_current
+        for update;
+
+        if not found then
+            raise exception 'The approved module to replace is no longer current.' using errcode = '40001';
+        end if;
+
+        if pending_module.vehicle is distinct from original_module.vehicle
+           or pending_module.module_type is distinct from original_module.module_type
+           or pending_module.country is distinct from original_module.country
+           or pending_module.content ->> 'nombre' is distinct from original_module.content ->> 'nombre'
+           or p_content ->> 'nombre' is distinct from original_module.content ->> 'nombre' then
+            raise exception 'A replacement must keep the original module identity.' using errcode = '22023';
+        end if;
+    end if;
+
+    if p_status = 'approved' and pending_module.revision_of is not null then
+        update public.custom_modules
+        set is_current = false
+        where id = pending_module.revision_of
+          and status = 'approved'
+          and is_current;
+
+        if not found then
+            raise exception 'The approved module revision is no longer current.' using errcode = '40001';
+        end if;
+    end if;
+
     update public.custom_modules
-    set content = p_content,
+    set content = p_content - 'precio_solicitado',
         price = p_price,
         status = p_status,
+        is_current = p_status = 'approved',
         reviewed_at = now(),
         review_comment = nullif(trim(p_review_comment), '')
     where id = p_module_id;

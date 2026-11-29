@@ -85,6 +85,74 @@ function renderSnapshotList(article, title, items, formatItem) {
     article.append(section);
 }
 
+const moduleVehicleLabels = {
+    naval: 'Naval',
+    tank: 'Tanques',
+    aircraft: 'Aviones',
+    infantry: 'Divisiones'
+};
+
+const moduleTypeLabels = {
+    chassis: 'Chasis',
+    traccion: 'Tracción',
+    motor: 'Motor',
+    comunicacion: 'Comunicación',
+    blindaje: 'Blindaje',
+    armamento: 'Armamento',
+    fuselaje: 'Fuselaje',
+    motores: 'Motor',
+    bombas: 'Bombas',
+    torpedos: 'Torpedos',
+    alas: 'Alas',
+    propulsion: 'Propulsión',
+    weapon: 'Arma de división',
+    hull_destructores: 'Casco de destructor',
+    hull_fragatas: 'Casco de fragata',
+    hull_cruceros_ligeros: 'Casco de crucero ligero',
+    hull_cruceros_pesados: 'Casco de crucero pesado',
+    hull_cruceros_de_batalla: 'Casco de crucero de batalla',
+    hull_acorazados_dreadnoughts: 'Casco de acorazado',
+    hull_submarinos: 'Casco de submarino'
+};
+
+function getModuleClassification(module) {
+    if (!module || typeof module !== 'object') return '';
+    const vehicle = moduleVehicleLabels[module.vehicle] || module.vehicle;
+    const rawType = module.module_type;
+    const type = moduleTypeLabels[rawType]
+        || rawType?.replace(/_/g, ' ').replace(/^./, character => character.toLocaleUpperCase('es'));
+    return [vehicle, type].filter(Boolean).join(' · ');
+}
+
+function groupModulesByName(modules) {
+    const groups = new Map();
+    modules.forEach((module, index) => {
+        if (!module || (typeof module !== 'object' && typeof module !== 'string')) return;
+        const name = String(getModuleName(module)).trim();
+        const normalizedName = normalizeText(name).replace(/\s+/g, ' ');
+        const key = normalizedName && name !== 'Módulo sin nombre'
+            ? normalizedName
+            : `unnamed:${index}`;
+        let group = groups.get(key);
+        if (!group) {
+            group = { name, count: 0, classifications: new Set() };
+            groups.set(key, group);
+        }
+        group.count += 1;
+        const classification = getModuleClassification(module);
+        if (classification) group.classifications.add(classification);
+    });
+    return [...groups.values()];
+}
+
+function formatGroupedModule(group) {
+    if (group.count < 2) return group.name;
+    const classifications = [...group.classifications];
+    return classifications.length
+        ? `${group.name} (${classifications.join('; ')})`
+        : group.name;
+}
+
 const armamentCategories = [
     ['naval', 'Barcos'],
     ['tank', 'Tanques'],
@@ -404,7 +472,7 @@ function renderCommunityPost(post) {
         : (Array.isArray(post.weapons) ? post.weapons : []);
     const catalog = createElement('div', undefined, 'wiki-catalog-grid');
     renderArmamentCatalog(catalog, countryTemplates, templateNames);
-    renderSnapshotList(catalog, 'Módulos aprobados', modules, getModuleName);
+    renderSnapshotList(catalog, 'Módulos aprobados', groupModulesByName(modules), formatGroupedModule);
     content.append(catalog);
     renderArmamentInventory(content, post, countryTemplates);
     renderLiveResearch(content, post.country);
@@ -971,7 +1039,7 @@ async function loadCommunityPosts() {
             .limit(100),
         supabase
             .from('custom_modules')
-            .select('country, module_type, content')
+            .select('vehicle, country, module_type, content')
             .eq('status', 'approved')
             .eq('is_current', true),
         supabase
@@ -1054,7 +1122,7 @@ function renderApprovedCatalogCountry(country, templates, modules) {
     const content = createElement('div', undefined, 'research-publication-content');
     const catalog = createElement('div', undefined, 'wiki-catalog-grid');
     renderArmamentCatalog(catalog, templates);
-    renderSnapshotList(catalog, 'Módulos aprobados', modules, getModuleName);
+    renderSnapshotList(catalog, 'Módulos aprobados', groupModulesByName(modules), formatGroupedModule);
     content.append(catalog);
     renderLiveResearch(content, country);
 
@@ -1171,6 +1239,7 @@ async function findExistingCountryPost(country, supabase) {
 }
 
 function getModuleName(module) {
+    if (typeof module === 'string') return module;
     return module.content?.nombre
         || module.content?.Nombre
         || module.content?.nombre_del_arma

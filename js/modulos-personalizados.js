@@ -39,6 +39,7 @@ const vehicleSelect = document.getElementById('vehiculo-modulo');
 const typeSelect = document.getElementById('tipo-modulo');
 const sourceSelect = document.getElementById('modulo-base');
 const countryInput = document.getElementById('pais-modulo');
+const priceInput = document.getElementById('precio-modulo');
 const countryFilter = document.getElementById('filtro-pais-modulos');
 const economyMenu = createModeratorEconomyMenu(document.getElementById('menu-economia-moderacion'));
 const moduleForm = document.getElementById('formulario-modulo');
@@ -77,12 +78,70 @@ let divisionWeaponSourcesLoaded = false;
 let sourcesByKey = new Map();
 let moderatorKey = '';
 let pendingModules = [];
+let revisionTargetId = null;
 
 function setStatus(element, message, isError = false) {
     element.textContent = message;
     element.hidden = !message;
     element.style.display = message ? 'flex' : 'none';
     element.setAttribute('role', isError ? 'alert' : 'status');
+}
+
+function createStatusBadge(status, label) {
+    const badge = document.createElement('span');
+    badge.className = `inicio-estado inicio-estado-${status}`;
+    badge.textContent = label;
+    return badge;
+}
+
+function formatModuleDate(value, includeTime = false) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return includeTime
+        ? date.toLocaleString('es')
+        : date.toLocaleDateString('es');
+}
+
+function createModuleStatsGrid(module) {
+    const content = module?.content;
+    if (!content || typeof content !== 'object' || Array.isArray(content)) return null;
+
+    const stats = [];
+    const fields = fieldDefinitions.get(keyFor(module.vehicle, module.module_type)) || [];
+    const labels = new Map(fields.map(field => [field.key, field.label]));
+    const skipped = new Set(['nombre', 'name', 'descripcion', 'description', 'precio_solicitado']);
+
+    if (module.price !== null && module.price !== undefined && module.price !== '') {
+        stats.push(['Precio', `${Number(module.price).toFixed(2)} M`]);
+    }
+    Object.entries(content).forEach(([key, value]) => {
+        if (skipped.has(key.toLocaleLowerCase('es')) || value === null || value === undefined || value === '') return;
+        let displayValue;
+        if (typeof value === 'object') displayValue = JSON.stringify(value);
+        else if (typeof value === 'boolean') displayValue = value ? 'Sí' : 'No';
+        else displayValue = String(value);
+        if (!displayValue) return;
+        const label = labels.get(key)
+            || key.replace(/_/g, ' ').replace(/^./, character => character.toLocaleUpperCase('es'));
+        stats.push([label, displayValue]);
+    });
+    if (!stats.length) return null;
+
+    const grid = document.createElement('div');
+    grid.className = 'modulo-info';
+    stats.forEach(([label, value]) => {
+        const item = document.createElement('div');
+        item.className = 'info-item';
+        const labelElement = document.createElement('span');
+        labelElement.className = 'info-label';
+        labelElement.textContent = `${label}: `;
+        const valueElement = document.createElement('span');
+        valueElement.className = 'info-value';
+        valueElement.textContent = value;
+        item.append(labelElement, valueElement);
+        grid.append(item);
+    });
+    return grid;
 }
 
 function normalizeCountry(country) {
@@ -118,8 +177,10 @@ function keyFor(vehicle, type) {
 
 function moduleFields(vehicle, type, content = {}) {
     const definitions = fieldDefinitions.get(keyFor(vehicle, type)) || [];
-    const values = Object.keys(content).filter(key => !['id', 'inicial', 'price', 'precio', 'coste', 'costo'].includes(key));
-    const keys = definitions.length ? definitions.map(field => field.key) : values;
+    const excluded = ['id', 'inicial', 'price', 'precio', 'precio_solicitado', 'coste', 'costo'];
+    const values = Object.keys(content).filter(key => !excluded.includes(key));
+    const keys = (definitions.length ? definitions.map(field => field.key) : values)
+        .filter(key => !excluded.includes(key));
     const fields = keys.map(key => {
         const value = content[key];
         const field = definitions.find(item => item.key === key);
@@ -201,6 +262,31 @@ function renderFields(container, vehicle, type, content = {}, idPrefix = 'modulo
     container.replaceChildren(...fields.map(field =>
         createField(field, content[field.key] ?? field.defaultValue, idPrefix)
     ));
+}
+
+function lockReplacementIdentity(locked) {
+    countryInput.readOnly = locked;
+    vehicleSelect.disabled = locked;
+    typeSelect.disabled = locked;
+    const nameInput = fieldsContainer.querySelector('[name="nombre"]');
+    if (nameInput) nameInput.readOnly = locked;
+}
+
+function snapshotFieldValues(container) {
+    const values = new Map();
+    container.querySelectorAll('[name]').forEach(input => {
+        if (input.type === 'checkbox') values.set(input.name, input.checked);
+        else values.set(input.name, input.value);
+    });
+    return values;
+}
+
+function restoreFieldValues(container, values) {
+    container.querySelectorAll('[name]').forEach(input => {
+        if (!values.has(input.name)) return;
+        if (input.type === 'checkbox') input.checked = Boolean(values.get(input.name));
+        else input.value = values.get(input.name);
+    });
 }
 
 function readContent(container, vehicle, type) {
@@ -296,15 +382,6 @@ function recordSources(vehicle, type, modules) {
             required: false
         });
     }
-    if (vehicle === 'tank') {
-        fields.push({
-            key: 'coste',
-            type: 'number',
-            label: 'Coste de producción (M)',
-            defaultValue: 0,
-            required: true
-        });
-    }
     fieldDefinitions.set(keyFor(vehicle, type), fields);
 }
 
@@ -321,12 +398,7 @@ const camposArmamentoTanque = [
     // división el usuario debe decidir cuánto pesa y cuántas piezas ocupa en
     // el tanque (el arma de división no trae esos datos).
     { key: 'peso', type: 'number', label: 'Peso', defaultValue: '', required: true },
-    { key: 'espacios_piezas', type: 'number', label: 'Espacios de piezas', defaultValue: '', required: true },
-    // El coste es editable: al copiar un arma de división se rellena con su
-    // precio aprobado, pero el usuario puede ajustarlo antes de enviarlo.
-    // Se guarda en content.coste porque el precio (price) de un módulo pending
-    // debe quedar vacío y sólo el moderador lo fija al aprobar.
-    { key: 'coste', type: 'number', label: 'Coste de producción (M)', defaultValue: 0, required: true, placeholder: 'Ej.: si esta hecho dese 0 dejar esto en blanco' }
+    { key: 'espacios_piezas', type: 'number', label: 'Espacios de piezas', defaultValue: '', required: true }
 ];
 
 function definirCamposArmamentoTanque() {
@@ -472,6 +544,8 @@ async function refreshSources() {
     const vehicle = vehicleSelect.value;
     const type = typeSelect.value;
     const countryName = countryInput.value.trim();
+    const draftValues = snapshotFieldValues(fieldsContainer);
+    const draftPrice = priceInput.value;
     await loadApprovedSourcesForCountry(countryName);
     if (esArmamentoTanque(vehicle, type)) await loadDivisionWeaponSources();
     const country = normalizeCountry(countryName);
@@ -501,6 +575,8 @@ async function refreshSources() {
         sourceSelect.add(new Option(source.label, key));
     });
     renderFields(fieldsContainer, vehicle, type);
+    restoreFieldValues(fieldsContainer, draftValues);
+    priceInput.value = draftPrice;
 }
 
 function esArmamentoTanque(vehicle, type) {
@@ -681,7 +757,7 @@ async function loadCountryContent(status, vehicle, country, force = false) {
             .from('custom_modules')
             .select(status === 'approved'
                 ? 'id, revision_of, vehicle, module_type, country, content, price, status, is_current, created_at'
-                : 'id, vehicle, module_type, country, content, price, status, is_current, created_at, reviewed_at, review_comment')
+                : 'id, revision_of, vehicle, module_type, country, content, price, status, is_current, created_at, reviewed_at, review_comment')
             .eq('status', status)
             .eq('vehicle', vehicle)
             .eq('country', country);
@@ -728,21 +804,33 @@ function renderApprovedModules() {
         Object.keys(approvedLists).map(vehicle => [vehicle, new Map()])
     );
     filtered.forEach(module => {
-        const card = document.createElement('article');
+        const card = document.createElement('details');
         card.className = 'opcion-modulo';
-        const title = document.createElement('h3');
-        title.textContent = module.content.nombre;
-        const description = document.createElement('p');
-        description.className = 'inicio-descripcion';
-        description.textContent = module.content.descripcion || '';
-        const details = document.createElement('p');
-        details.className = 'inicio-descripcion';
-        details.textContent = `${module.country} · ${typeLabel(module.vehicle, module.module_type)} · Precio: ${Number(module.price).toFixed(2)} M`;
+        const summary = document.createElement('summary');
+        summary.append(Object.assign(document.createElement('strong'), {
+            textContent: module.content.nombre
+        }));
+        summary.append(document.createTextNode(` · ${module.country} · ${typeLabel(module.vehicle, module.module_type)} · ${formatModuleDate(module.created_at)} · `));
+        summary.append(createStatusBadge('approved', 'Aprobado'));
+        card.append(summary);
+
+        const content = document.createElement('div');
+        content.className = 'plantilla-contenido';
+        if (module.content.descripcion) {
+            const description = document.createElement('p');
+            description.className = 'inicio-descripcion';
+            description.textContent = module.content.descripcion;
+            content.append(description);
+        }
+        const statsGrid = createModuleStatsGrid(module);
+        if (statsGrid) content.append(statsGrid);
         const copyButton = document.createElement('button');
         copyButton.className = 'btn btn-secondary';
         copyButton.type = 'button';
         copyButton.textContent = 'Crear una revisión';
         copyButton.addEventListener('click', async () => {
+            revisionTargetId = null;
+            lockReplacementIdentity(false);
             vehicleSelect.value = module.vehicle;
             countryInput.value = module.country;
             updateModuleTypes();
@@ -750,11 +838,34 @@ function renderApprovedModules() {
             await refreshSources();
             sourceSelect.value = `approved:${module.id}`;
             renderFields(fieldsContainer, module.vehicle, module.module_type, module.content);
+            priceInput.value = module.price !== null && module.price !== undefined
+                ? String(module.price)
+                : String(module.content?.coste ?? module.content?.costo ?? '');
             moduleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
-        card.append(title);
-        if (description.textContent) card.append(description);
-        card.append(details, copyButton);
+        const refuteButton = document.createElement('button');
+        refuteButton.className = 'btn btn-primary';
+        refuteButton.type = 'button';
+        refuteButton.textContent = 'Refutar y reemplazar';
+        refuteButton.addEventListener('click', async () => {
+            revisionTargetId = module.id;
+            vehicleSelect.value = module.vehicle;
+            countryInput.value = module.country;
+            updateModuleTypes();
+            typeSelect.value = module.module_type;
+            await refreshSources();
+            sourceSelect.value = '';
+            revisionTargetId = module.id;
+            renderFields(fieldsContainer, module.vehicle, module.module_type, module.content);
+            lockReplacementIdentity(true);
+            priceInput.value = module.price !== null && module.price !== undefined
+                ? String(module.price)
+                : String(module.content?.coste ?? module.content?.costo ?? '');
+            setStatus(submitStatus, `Proponiendo reemplazo de «${module.content.nombre}». El módulo actual seguirá publicado hasta aprobar la sustitución.`);
+            moduleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        content.append(copyButton, refuteButton);
+        card.append(content);
         const countryName = String(module.country || '').trim() || 'Sin país';
         const countryKey = normalizeCountry(countryName);
         const countryGroup = groupedModules[module.vehicle]?.get(countryKey) || { name: countryName, cards: [] };
@@ -768,14 +879,22 @@ function renderApprovedModules() {
 
     const legacyCountries = new Map();
     filteredLegacy.forEach(module => {
-        const card = document.createElement('article');
+        const card = document.createElement('details');
         card.className = 'opcion-modulo';
-        const title = document.createElement('h3');
-        title.textContent = `${module.country} · ${new Date(module.created_at).toLocaleDateString('es')}`;
+        const summary = document.createElement('summary');
+        summary.append(Object.assign(document.createElement('strong'), {
+            textContent: `El viejo Valky · ${module.country}`
+        }));
+        summary.append(document.createTextNode(` · ${formatModuleDate(module.created_at)} · `));
+        summary.append(createStatusBadge('approved', 'Antiguo'));
+        card.append(summary);
+        const content = document.createElement('div');
+        content.className = 'plantilla-contenido';
         const text = document.createElement('pre');
         text.className = 'legacy-valky-text';
         text.textContent = module.content?.texto || '';
-        card.append(title, text);
+        content.append(text);
+        card.append(content);
         const countryName = String(module.country || '').trim() || 'Sin país';
         const countryKey = normalizeCountry(countryName);
         const group = legacyCountries.get(countryKey) || { name: countryName, cards: [] };
@@ -825,58 +944,114 @@ function renderRejectedModules() {
     );
 
     filtered.forEach(module => {
-        const card = document.createElement('article');
+        const card = document.createElement('details');
         card.className = 'opcion-modulo';
-        const title = document.createElement('h3');
-        title.textContent = module.content.nombre || 'Módulo sin nombre';
-        const details = document.createElement('p');
-        details.className = 'inicio-descripcion';
-        details.textContent = `${module.country} · ${typeLabel(module.vehicle, module.module_type)} · Rechazado · ${new Date(module.reviewed_at || module.created_at).toLocaleDateString('es')}`;
-        card.append(title, details);
+        const summary = document.createElement('summary');
+        summary.append(Object.assign(document.createElement('strong'), {
+            textContent: module.content.nombre || 'Módulo sin nombre'
+        }));
+        summary.append(document.createTextNode(` · ${module.country} · ${typeLabel(module.vehicle, module.module_type)} · ${formatModuleDate(module.reviewed_at || module.created_at)} · `));
+        summary.append(createStatusBadge('rejected', 'Desaprobado'));
+        if (module.review_comment) {
+            const preview = module.review_comment.length > 120
+                ? `${module.review_comment.slice(0, 117)}...`
+                : module.review_comment;
+            summary.append(document.createTextNode(` · Comentario: ${preview}`));
+        }
+        card.append(summary);
 
-        Object.entries(module.content).forEach(([key, value]) => {
-            if (['nombre', 'descripcion'].includes(key) || value === null || value === '') return;
-            const field = document.createElement('p');
-            field.className = 'inicio-descripcion';
-            const displayValue = typeof value === 'object'
-                ? JSON.stringify(value)
-                : typeof value === 'boolean'
-                    ? (value ? 'Sí' : 'No')
-                    : String(value);
-            field.textContent = `${key.replace(/_/g, ' ')}: ${displayValue}`;
-            card.append(field);
-        });
+        const content = document.createElement('div');
+        content.className = 'plantilla-contenido';
 
         if (module.content.descripcion) {
             const description = document.createElement('p');
             description.className = 'inicio-descripcion';
             description.textContent = module.content.descripcion;
-            card.append(description);
+            content.append(description);
         }
+        const statsGrid = createModuleStatsGrid(module);
+        if (statsGrid) content.append(statsGrid);
 
         const review = document.createElement('p');
         review.className = 'inicio-descripcion';
         review.textContent = module.review_comment
             ? `Motivo del rechazo: ${module.review_comment}`
             : 'No se añadió un motivo de rechazo.';
-        card.append(review);
+        content.append(review);
 
         const editButton = document.createElement('button');
         editButton.type = 'button';
         editButton.className = 'btn btn-secondary';
         editButton.textContent = 'Editar y reenviar';
         editButton.addEventListener('click', () => {
+            revisionTargetId = null;
+            lockReplacementIdentity(false);
             vehicleSelect.value = module.vehicle;
             countryInput.value = module.country;
             updateModuleTypes();
             typeSelect.value = module.module_type;
             sourceSelect.value = '';
             renderFields(fieldsContainer, module.vehicle, module.module_type, module.content);
+            priceInput.value = module.price !== null && module.price !== undefined
+                ? String(module.price)
+                : String(module.content?.coste ?? module.content?.costo ?? '');
             moduleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
             fieldsContainer.querySelector('[name="nombre"]')?.focus();
             setStatus(submitStatus, `Edita «${module.content.nombre || 'Módulo sin nombre'}» y envíalo de nuevo a revisión.`);
         });
-        card.append(editButton);
+        const refuteButton = document.createElement('button');
+        refuteButton.type = 'button';
+        refuteButton.className = 'btn btn-primary';
+        refuteButton.textContent = 'Refutar y reemplazar';
+        refuteButton.disabled = !module.revision_of;
+        refuteButton.title = module.revision_of
+            ? ''
+            : 'No existe una publicación aprobada original que se pueda reemplazar.';
+        refuteButton.addEventListener('click', async () => {
+            if (!module.revision_of) return;
+            refuteButton.disabled = true;
+            try {
+                let original = approvedModules.find(item => item.id === module.revision_of);
+                if (!original) {
+                    const { data, error } = await supabase
+                        .from('custom_modules')
+                        .select('id, vehicle, module_type, country, content, price, status, is_current')
+                        .eq('id', module.revision_of)
+                        .eq('status', 'approved')
+                        .eq('is_current', true)
+                        .maybeSingle();
+                    if (error) throw error;
+                    original = data;
+                }
+                if (!original) throw new Error('La publicación original ya no está vigente.');
+
+                revisionTargetId = original.id;
+                vehicleSelect.value = original.vehicle;
+                countryInput.value = original.country;
+                updateModuleTypes();
+                typeSelect.value = original.module_type;
+                sourceSelect.value = '';
+                renderFields(fieldsContainer, original.vehicle, original.module_type, {
+                    ...module.content,
+                    nombre: original.content.nombre
+                });
+                lockReplacementIdentity(true);
+                priceInput.value = String(
+                    module.price
+                    ?? module.content?.precio_solicitado
+                    ?? original.price
+                    ?? ''
+                );
+                setStatus(submitStatus, `Proponiendo reemplazo de «${original.content.nombre}». El país y el nombre del módulo quedan bloqueados.`);
+                moduleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (error) {
+                setStatus(submitStatus, `No se pudo preparar el reemplazo: ${error.message}`, true);
+            } finally {
+                refuteButton.disabled = false;
+            }
+        });
+        content.append(editButton, refuteButton);
+        card.append(content);
 
         const countryName = String(module.country || '').trim() || 'Sin país';
         const countryKey = normalizeCountry(countryName);
@@ -901,7 +1076,7 @@ function renderReviewFields(container, module) {
         label: 'Precio de producción (M)',
         type: 'number',
         required: true
-    }, module.price ?? module.content?.coste ?? '', idPrefix);
+    }, module.price ?? module.content?.precio_solicitado ?? module.content?.coste ?? '', idPrefix);
     priceField.querySelector('input').min = '0';
     priceField.querySelector('input').step = 'any';
     const commentField = createField({
@@ -937,13 +1112,26 @@ function renderPendingModules() {
     );
 
     pendingModules.forEach(module => {
-        const card = document.createElement('article');
+        const card = document.createElement('details');
         card.className = 'opcion-modulo';
-        const heading = document.createElement('h3');
-        heading.textContent = `${module.content.nombre} · ${module.country} · ${typeLabel(module.vehicle, module.module_type)}`;
-        const details = document.createElement('p');
-        details.className = 'inicio-descripcion';
-        details.textContent = new Date(module.created_at).toLocaleString('es');
+        const summary = document.createElement('summary');
+        summary.append(Object.assign(document.createElement('strong'), {
+            textContent: module.content.nombre
+        }));
+        summary.append(document.createTextNode(` · ${module.country} · ${typeLabel(module.vehicle, module.module_type)} · ${formatModuleDate(module.created_at, true)} · `));
+        summary.append(createStatusBadge('pending', 'Pendiente'));
+        card.append(summary);
+
+        const content = document.createElement('div');
+        content.className = 'plantilla-contenido';
+        if (module.content.descripcion) {
+            const description = document.createElement('p');
+            description.className = 'inicio-descripcion';
+            description.textContent = module.content.descripcion;
+            content.append(description);
+        }
+        const statsGrid = createModuleStatsGrid(module);
+        if (statsGrid) content.append(statsGrid);
         const editor = document.createElement('form');
         editor.addEventListener('submit', async event => {
             event.preventDefault();
@@ -1003,7 +1191,8 @@ function renderPendingModules() {
         reject.textContent = 'Rechazar';
         actions.append(approve, reject);
         editor.append(actions);
-        card.append(heading, details, editor);
+        content.append(editor);
+        card.append(content);
         const vehicleGroup = groupedModules.get(module.vehicle);
         if (vehicleGroup) {
             const country = String(module.country || '').trim() || 'Sin país';
@@ -1110,13 +1299,19 @@ document.querySelectorAll('details[data-catalog-status]').forEach(category => {
 });
 
 vehicleSelect.addEventListener('change', () => {
+    revisionTargetId = null;
+    lockReplacementIdentity(false);
     updateModuleTypes();
     refreshSources().catch(error => setStatus(submitStatus, error.message, true));
 });
 typeSelect.addEventListener('change', () => {
+    revisionTargetId = null;
+    lockReplacementIdentity(false);
     refreshSources().catch(error => setStatus(submitStatus, error.message, true));
 });
 countryInput.addEventListener('change', () => {
+    revisionTargetId = null;
+    lockReplacementIdentity(false);
     refreshSources().catch(error => setStatus(submitStatus, error.message, true));
 });
 countryFilter.addEventListener('change', () => {
@@ -1132,14 +1327,40 @@ sourceSelect.addEventListener('change', () => {
         : (source || {});
     renderFields(fieldsContainer, vehicleSelect.value, typeSelect.value, content);
     if (sourceSelect.value.startsWith('approved:')) {
+        lockReplacementIdentity(false);
         const module = approvedModules.find(item => item.id === sourceSelect.value.slice('approved:'.length));
-        if (module) countryInput.value = module.country;
+        if (module) {
+            revisionTargetId = null;
+            countryInput.value = module.country;
+            priceInput.value = module.price !== null && module.price !== undefined
+                ? String(module.price)
+                : String(module.content?.coste ?? module.content?.costo ?? '');
+        }
+    } else if (sourceSelect.value.startsWith('weapon:') && source) {
+        revisionTargetId = null;
+        lockReplacementIdentity(false);
+        priceInput.value = source.coste !== null && source.coste !== undefined
+            ? String(source.coste)
+            : '';
+    } else if (!sourceSelect.value) {
+        revisionTargetId = null;
+        lockReplacementIdentity(false);
+    } else {
+        revisionTargetId = null;
+        lockReplacementIdentity(false);
     }
 });
 
 moduleForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (!moduleForm.reportValidity()) return;
+    const price = Number(priceInput.value);
+    if (!Number.isFinite(price) || price < 0) {
+        priceInput.setCustomValidity('Ingresa un precio válido igual o mayor que cero.');
+        priceInput.reportValidity();
+        priceInput.setCustomValidity('');
+        return;
+    }
     let content;
     try {
         content = readContent(fieldsContainer, vehicleSelect.value, typeSelect.value);
@@ -1150,16 +1371,24 @@ moduleForm.addEventListener('submit', async event => {
     const button = moduleForm.querySelector('[type="submit"]');
     button.disabled = true;
     try {
+        const proposedContent = {
+            ...content,
+            precio_solicitado: price
+        };
         const { error } = await supabase.from('custom_modules').insert({
             vehicle: vehicleSelect.value,
             module_type: typeSelect.value,
             country: countryInput.value.trim().toLocaleUpperCase('es'),
-            content,
-            revision_of: null
+            content: proposedContent,
+            price: null,
+            revision_of: revisionTargetId
         });
         if (error) throw error;
         setStatus(submitStatus, 'Módulo enviado a moderación; aparecerá en el generador del país cuando sea aprobado.');
         sourceSelect.value = '';
+        revisionTargetId = null;
+        lockReplacementIdentity(false);
+        priceInput.value = '';
         renderFields(fieldsContainer, vehicleSelect.value, typeSelect.value);
     } catch (error) {
         setStatus(submitStatus, `No se pudo enviar el módulo: ${error.message}`, true);
@@ -1169,6 +1398,8 @@ moduleForm.addEventListener('submit', async event => {
 });
 
 document.getElementById('limpiar-modulo').addEventListener('click', () => {
+    revisionTargetId = null;
+    lockReplacementIdentity(false);
     window.setTimeout(() => {
         updateModuleTypes();
         refreshSources().catch(error => setStatus(submitStatus, error.message, true));
