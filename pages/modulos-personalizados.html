@@ -84,7 +84,7 @@
             <section class="seccion">
                 <div class="modulo-topline">
                     <h2>Módulos aprobados</h2>
-                    <button id="actualizar-catalogo" type="button" class="btn btn-secondary">Actualizar lista</button>
+                    <button id="actualizar-catalogo" type="button" class="btn btn-secondary">Actualizar menús abiertos</button>
                 </div>
                 <div class="campo">
                     <label for="filtro-pais-modulos">Filtrar módulos por país</label>
@@ -93,29 +93,30 @@
                     </select>
                 </div>
                 <p id="estado-catalogo" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+                <p class="inicio-descripcion">Abre una categoría para cargar sus países y abre un país para cargar sus módulos.</p>
                 <div class="modulos-categorias">
-                    <section class="modulo-categoria-lista">
-                        <h3>Barcos y submarinos</h3>
+                    <details class="modulo-categoria-lista" data-catalog-status="approved" data-catalog-vehicle="naval">
+                        <summary>Barcos y submarinos</summary>
                         <div id="lista-modulos-navales" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Aviones</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="approved" data-catalog-vehicle="aircraft">
+                        <summary>Aviones</summary>
                         <div id="lista-modulos-aviones" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Tanques y blindados</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="approved" data-catalog-vehicle="tank">
+                        <summary>Tanques y blindados</summary>
                         <div id="lista-modulos-tanques" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Divisiones</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="approved" data-catalog-vehicle="infantry">
+                        <summary>Divisiones</summary>
                         <div id="lista-modulos-divisiones" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Módulos antiguos · El viejo Valky</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="legacy">
+                        <summary>Módulos antiguos · El viejo Valky</summary>
                         <p class="legacy-valky-warning">Estos textos se conservan para lectura y no se integran con los constructores.</p>
                         <p id="estado-modulos-viejo-valky" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
                         <div id="lista-modulos-viejo-valky" class="opciones-modulo"></div>
-                    </section>
+                    </details>
                 </div>
             </section>
 
@@ -124,22 +125,22 @@
                 <p class="inicio-descripcion">Estos módulos se muestran para que todos puedan consultar las decisiones de revisión. No están disponibles en los constructores.</p>
                 <p id="estado-catalogo-rechazados" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
                 <div class="modulos-categorias">
-                    <section class="modulo-categoria-lista">
-                        <h3>Barcos y submarinos</h3>
+                    <details class="modulo-categoria-lista" data-catalog-status="rejected" data-catalog-vehicle="naval">
+                        <summary>Barcos y submarinos</summary>
                         <div id="lista-rechazados-navales" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Aviones</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="rejected" data-catalog-vehicle="aircraft">
+                        <summary>Aviones</summary>
                         <div id="lista-rechazados-aviones" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Tanques y blindados</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="rejected" data-catalog-vehicle="tank">
+                        <summary>Tanques y blindados</summary>
                         <div id="lista-rechazados-tanques" class="opciones-modulo"></div>
-                    </section>
-                    <section class="modulo-categoria-lista">
-                        <h3>Divisiones</h3>
+                    </details>
+                    <details class="modulo-categoria-lista" data-catalog-status="rejected" data-catalog-vehicle="infantry">
+                        <summary>Divisiones</summary>
                         <div id="lista-rechazados-divisiones" class="opciones-modulo"></div>
-                    </section>
+                    </details>
                 </div>
             </section>
 

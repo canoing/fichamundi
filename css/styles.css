@@ -372,9 +372,26 @@ header p,
 }
 
 .plantilla-categoria > h3,
-.modulo-categoria-lista > h3 {
+.plantilla-categoria > summary,
+.modulo-categoria-lista > h3,
+.modulo-categoria-lista > summary {
     margin: 0 0 10px;
     color: #1a3a52;
+}
+
+.plantilla-categoria > summary,
+.modulo-categoria-lista > summary,
+.publicaciones-pais > summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.publicaciones-pais > summary {
+    color: #1a3a52;
+}
+
+.publicaciones-pais[open] > .opciones-modulo {
+    margin-top: 10px;
 }
 
 .inicio-tarjeta-bloqueada {
@@ -1769,7 +1786,9 @@ html[data-theme="prinz"] main .modulo-categoria-lista {
 }
 
 html[data-theme="prinz"] main .plantilla-categoria > h3,
-html[data-theme="prinz"] main .modulo-categoria-lista > h3 {
+html[data-theme="prinz"] main .plantilla-categoria > summary,
+html[data-theme="prinz"] main .modulo-categoria-lista > h3,
+html[data-theme="prinz"] main .modulo-categoria-lista > summary {
     color: #b9dcff;
 }
 
@@ -1778,6 +1797,10 @@ html[data-theme="prinz"] main .publicaciones-pais {
 }
 
 html[data-theme="prinz"] main .publicaciones-pais > h4 {
+    color: #b9dcff;
+}
+
+html[data-theme="prinz"] main .publicaciones-pais > summary {
     color: #b9dcff;
 }
 

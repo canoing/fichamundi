@@ -12,7 +12,19 @@ const templateLists = {
     legacy: document.getElementById('lista-plantillas-viejo-valky'),
     other: document.getElementById('lista-plantillas-otras')
 };
-const countryGroupedCategories = new Set(['naval', 'aircraft', 'tank', 'infantry']);
+const templateCategoryMenus = Object.fromEntries(
+    Object.keys(templateLists).map(category => [
+        category,
+        document.querySelector(`[data-plantilla-categoria="${category}"]`)
+    ])
+);
+const categoryFilePrefixes = {
+    naval: 'buque-',
+    aircraft: 'avion-',
+    tank: 'tanque-',
+    infantry: 'division-',
+    legacy: 'viejo-valky-'
+};
 const listStatus = document.getElementById('estado-lista');
 const accessForm = document.getElementById('formulario-acceso');
 const accessSection = document.getElementById('acceso-moderacion');
@@ -30,6 +42,11 @@ let commentsByTemplate = new Map();
 let refutationsByTemplate = new Map();
 let locallyConfirmedShameTemplateIds = new Set();
 let pendingShameTemplateCountries = new Map();
+let categoryMetadata = new Map();
+let countryTemplateCache = new Map();
+let categoryMetadataRequests = new Map();
+let countryTemplateRequests = new Map();
+let dataLoadVersion = 0;
 let moderatorKey = '';
 
 function showStatus(element, message, isError = false) {
@@ -767,84 +784,268 @@ function createTemplateCard(template) {
     return card;
 }
 
-function renderTemplates() {
+function getMetadataTemplateCategory(template) {
+    const fileName = String(template.file_name || '').toLocaleLowerCase('es');
+    const prefixCategory = Object.entries(categoryFilePrefixes)
+        .find(([, prefix]) => fileName.startsWith(prefix))?.[0];
+    return prefixCategory || 'other';
+}
+
+async function fetchPagedRows(createQuery) {
+    const loadedRows = [];
+    const batchSize = 500;
+    let offset = 0;
+    while (true) {
+        const { data, error } = await createQuery().range(offset, offset + batchSize - 1);
+        if (error) throw error;
+        loadedRows.push(...data);
+        if (data.length < batchSize) return loadedRows;
+        offset += batchSize;
+    }
+}
+
+function renderLoadedShameTemplates() {
     const selectedCountry = countryFilter.value;
     const selectedStatus = statusFilter.value;
-    const visibleTemplates = templates.filter(template =>
-        (!selectedCountry || normalizeCountry(template.country) === normalizeCountry(selectedCountry))
+    const shamedTemplates = templates.filter(template =>
+        normalizeCountry(template.country) === shameCountry
+        && (!selectedCountry || normalizeCountry(template.country) === normalizeCountry(selectedCountry))
         && (!selectedStatus || template.status === selectedStatus)
         && (moderatorKey || template.status !== 'approved'
             || !isOldValky(template.content) || template.content.destino !== 'modulo')
     );
-    const shamedTemplates = visibleTemplates.filter(
-        template => normalizeCountry(template.country) === shameCountry
-    );
-    const regularTemplates = visibleTemplates.filter(
-        template => normalizeCountry(template.country) !== shameCountry
-    );
 
-    const groupedTemplates = Object.fromEntries(
-        Object.keys(templateLists).map(category => [category, []])
-    );
-    const firstPendingTemplateId = moderatorKey
-        ? regularTemplates.find(template => template.status === 'pending')?.id
-        : undefined;
-    regularTemplates.forEach(template => {
-        groupedTemplates[getTemplateCategory(template)].push(template);
-    });
-    Object.entries(templateLists).forEach(([category, list]) => {
-        const categoryTemplates = groupedTemplates[category];
-        list.replaceChildren();
-        if (countryGroupedCategories.has(category)) {
-            const templatesByCountry = new Map();
-            categoryTemplates.forEach(template => {
-                const country = template.country || 'Sin país';
-                const key = normalizeCountry(country);
-                if (!templatesByCountry.has(key)) templatesByCountry.set(key, { name: country, templates: [] });
-                templatesByCountry.get(key).templates.push(template);
-            });
-            [...templatesByCountry.entries()]
-                .sort(([, left], [, right]) => left.name.localeCompare(right.name, 'es'))
-                .forEach(([, countryGroup]) => {
-                    const { name: country, templates: countryTemplates } = countryGroup;
-                    const section = createElement('section', undefined, 'publicaciones-pais');
-                    const countryHeading = createElement('h4');
-                    if (moderatorKey) {
-                        countryHeading.append(createCountryMenuButton(country, () => {
-                            economyMenu.show(country, Boolean(moderatorKey))
-                                .catch(error => showStatus(listStatus, `No se pudo cargar la guía económica: ${error.message}`, true));
-                        }));
-                    } else {
-                        countryHeading.textContent = country;
-                    }
-                    section.append(countryHeading);
-                    const cards = createElement('div', undefined, 'opciones-modulo');
-                    countryTemplates.forEach(template => {
-                        const card = createTemplateCard(template);
-                        card.open = Boolean(firstPendingTemplateId && template.id === firstPendingTemplateId);
-                        cards.append(card);
-                    });
-                    section.append(cards);
-                    list.append(section);
-                });
-        } else {
-            categoryTemplates.forEach(template => list.append(createTemplateCard(template)));
-        }
-        if (!categoryTemplates.length) {
-            list.append(createElement('p', 'No hay plantillas para los filtros seleccionados.'));
-        }
-    });
     shameList.replaceChildren();
     if (shamedTemplates.length) {
         shamedTemplates.forEach(template => shameList.append(createTemplateCard(template)));
     } else {
-        shameList.append(createElement('p', 'No hay plantillas en esta sección para los filtros seleccionados.'));
+        shameList.append(createElement(
+            'p',
+            templates.length
+                ? 'No hay plantillas de vergüenza entre los países cargados.'
+                : 'Abre el menú de un país para cargar sus plantillas.'
+        ));
+    }
+}
+
+function renderCountryTemplates(category, country, container) {
+    if (!container) return;
+    container.replaceChildren();
+    if (moderatorKey) {
+        const actions = createElement('div', undefined, 'acciones');
+        actions.append(createCountryMenuButton(country, () => {
+            economyMenu.show(country, Boolean(moderatorKey))
+                .catch(error => showStatus(listStatus, `No se pudo cargar la guía económica: ${error.message}`, true));
+        }));
+        container.append(actions);
+    }
+
+    const selectedStatus = statusFilter.value;
+    const countryTemplates = (countryTemplateCache.get(country) || []).filter(template =>
+        getTemplateCategory(template) === category
+        && normalizeCountry(template.country) !== shameCountry
+        && (!selectedStatus || template.status === selectedStatus)
+        && (moderatorKey || template.status !== 'approved'
+            || !isOldValky(template.content) || template.content.destino !== 'modulo')
+    );
+    if (!countryTemplates.length) {
+        container.append(createElement('p', 'No hay plantillas para los filtros seleccionados.'));
+        return;
+    }
+
+    const firstPendingTemplateId = moderatorKey
+        ? countryTemplates.find(template => template.status === 'pending')?.id
+        : undefined;
+    const cards = createElement('div', undefined, 'opciones-modulo');
+    countryTemplates.forEach(template => {
+        const card = createTemplateCard(template);
+        card.open = Boolean(firstPendingTemplateId && template.id === firstPendingTemplateId);
+        cards.append(card);
+    });
+    container.append(cards);
+}
+
+function renderCategoryCountryMenus(category, countriesToOpen = new Set()) {
+    const list = templateLists[category];
+    const openCountries = new Set([
+        ...[...list.querySelectorAll('details[data-country]')]
+            .filter(menu => menu.open)
+            .map(menu => menu.dataset.country),
+        ...countriesToOpen
+    ]);
+    list.replaceChildren();
+
+    const selectedCountry = countryFilter.value;
+    const selectedStatus = statusFilter.value;
+    const countries = new Map();
+    (categoryMetadata.get(category) || [])
+        .filter(entry => !selectedStatus || entry.status === selectedStatus)
+        .filter(entry => !selectedCountry
+            || normalizeCountry(entry.country) === normalizeCountry(selectedCountry))
+        .forEach(entry => {
+            if (!countries.has(entry.country)) countries.set(entry.country, entry.country);
+        });
+
+    const sortedCountries = [...countries.values()].sort((left, right) => left.localeCompare(right, 'es'));
+    if (!sortedCountries.length) {
+        list.append(createElement('p', 'No hay países para los filtros seleccionados.'));
+        return;
+    }
+
+    sortedCountries.forEach(country => {
+        const countryMenu = createElement('details', undefined, 'publicaciones-pais');
+        countryMenu.dataset.country = country;
+        const summary = createElement('summary', country);
+        const countryContent = createElement('div');
+        countryMenu.append(summary, countryContent);
+        countryMenu.addEventListener('toggle', () => {
+            if (countryMenu.open) loadCountryTemplates(category, country, countryContent);
+        });
+        countryMenu.open = openCountries.has(country);
+        list.append(countryMenu);
+        if (countryMenu.open) loadCountryTemplates(category, country, countryContent);
+    });
+}
+
+async function loadCategoryMetadata(category, countriesToOpen = new Set(), version = dataLoadVersion) {
+    if (categoryMetadata.has(category)) return true;
+    let request = categoryMetadataRequests.get(category);
+    if (!request) {
+        const prefix = categoryFilePrefixes[category];
+        request = fetchPagedRows(() => {
+            let query = supabase.from('templates').select('id, country, file_name, status');
+            if (prefix) query = query.like('file_name', `${prefix}%`);
+            return query.order('country', { ascending: true }).order('id', { ascending: true });
+        });
+        categoryMetadataRequests.set(category, request);
+    }
+
+    templateLists[category].replaceChildren(createElement('p', 'Cargando países...'));
+    try {
+        const rows = await request;
+        if (version !== dataLoadVersion) return false;
+        const entries = rows
+            .filter(row => row.country && getMetadataTemplateCategory(row) === category)
+            .map(row => ({ country: row.country, status: row.status }));
+        categoryMetadata.set(category, entries);
+        renderCountryOptions();
+        renderCategoryCountryMenus(category, countriesToOpen);
+        return true;
+    } catch (error) {
+        if (version === dataLoadVersion) {
+            templateLists[category].replaceChildren(
+                createElement('p', `No se pudieron cargar los países: ${error.message}`)
+            );
+            showStatus(listStatus, `No se pudieron cargar los países: ${error.message}`, true);
+        }
+        return false;
+    } finally {
+        if (categoryMetadataRequests.get(category) === request) {
+            categoryMetadataRequests.delete(category);
+        }
+    }
+}
+
+async function fetchCountryTemplateData(country) {
+    const rows = await fetchPagedRows(() => supabase
+        .from('templates')
+        .select('id, country, file_name, content, status, created_at, review_comment')
+        .eq('country', country)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true }));
+    const countryRefutations = new Map();
+    rows.filter(isTemplateRefutation).forEach(refutation => {
+        const templateId = refutation.content.plantilla_refutada_id;
+        const refutations = countryRefutations.get(templateId) || [];
+        refutations.push({ reason: refutation.content.razon });
+        countryRefutations.set(templateId, refutations);
+    });
+    const supersededTemplateIds = new Set(rows
+        .map(getTemplateRefutationInfo)
+        .filter(Boolean)
+        .map(refutation => refutation.plantilla_refutada_id));
+    const countryTemplates = rows
+        .filter(template => !isTemplateRefutation(template)
+            && !(template.status === 'rejected' && supersededTemplateIds.has(template.id)));
+    countryTemplates.forEach(template => {
+        if (isShameContent(template.content)) {
+            pendingShameTemplateCountries.delete(template.id);
+            template.country = shameCountry;
+        } else if (locallyConfirmedShameTemplateIds.has(template.id)) {
+            template.content = { pais: shameCountry };
+            template.country = shameCountry;
+        } else if (pendingShameTemplateCountries.has(template.id)) {
+            template.country = shameCountry;
+        }
+    });
+
+    const countryComments = new Map();
+    const templateIds = countryTemplates.map(template => template.id);
+    if (templateIds.length) {
+        const { data, error } = await supabase
+            .from('template_comments')
+            .select('template_id, json_path, comment')
+            .in('template_id', templateIds)
+            .order('created_at', { ascending: true });
+        if (error) throw error;
+        data.forEach(comment => {
+            const comments = countryComments.get(comment.template_id) || [];
+            comments.push(comment);
+            countryComments.set(comment.template_id, comments);
+        });
+    }
+    return { templates: countryTemplates, comments: countryComments, refutations: countryRefutations };
+}
+
+async function loadCountryTemplates(category, country, container, version = dataLoadVersion) {
+    if (countryTemplateCache.has(country)) {
+        renderCountryTemplates(category, country, container);
+        return true;
+    }
+
+    let request = countryTemplateRequests.get(country);
+    if (!request) {
+        request = fetchCountryTemplateData(country);
+        countryTemplateRequests.set(country, request);
+    }
+    if (container) container.replaceChildren(createElement('p', 'Cargando plantillas de este país...'));
+    try {
+        const countryData = await request;
+        if (version !== dataLoadVersion) return false;
+        countryTemplateCache.set(country, countryData.templates);
+        const templatesById = new Map(templates.map(template => [template.id, template]));
+        countryData.templates.forEach(template => templatesById.set(template.id, template));
+        templates = [...templatesById.values()];
+        countryData.comments.forEach((comments, id) => commentsByTemplate.set(id, comments));
+        countryData.refutations.forEach((refutations, id) => refutationsByTemplate.set(id, refutations));
+        renderCountryOptions();
+        renderCountryTemplates(category, country, container);
+        renderLoadedShameTemplates();
+        return true;
+    } catch (error) {
+        if (version === dataLoadVersion) {
+            if (container) {
+                container.replaceChildren(createElement('p', `No se pudieron cargar las plantillas: ${error.message}`));
+            }
+            showStatus(listStatus, `No se pudieron cargar las plantillas de ${country}: ${error.message}`, true);
+        }
+        return false;
+    } finally {
+        if (countryTemplateRequests.get(country) === request) {
+            countryTemplateRequests.delete(country);
+        }
     }
 }
 
 function renderCountryOptions() {
     const selectedCountry = countryFilter.value;
     const countriesByKey = new Map();
+    categoryMetadata.forEach(entries => {
+        entries.forEach(({ country }) => {
+            const key = normalizeCountry(country);
+            if (key && !countriesByKey.has(key)) countriesByKey.set(key, country);
+        });
+    });
     templates.forEach(template => {
         const country = String(template.country || '').trim();
         const key = normalizeCountry(country);
@@ -858,13 +1059,18 @@ function renderCountryOptions() {
     const selectedCountryOption = countries.find(
         country => normalizeCountry(country) === normalizeCountry(selectedCountry)
     );
-    if (selectedCountryOption) {
-        countryFilter.value = selectedCountryOption;
-    }
+    if (selectedCountryOption) countryFilter.value = selectedCountryOption;
+}
+
+function renderTemplates() {
+    categoryMetadata.forEach((_, category) => {
+        renderCategoryCountryMenus(category);
+    });
+    renderLoadedShameTemplates();
 }
 
 async function refreshTemplates() {
-    showStatus(listStatus, 'Cargando plantillas...');
+    const selectedCountry = countryFilter.value;
     try {
         const localShameState = readLocalShameState();
         locallyConfirmedShameTemplateIds = localShameState.confirmed;
@@ -873,74 +1079,51 @@ async function refreshTemplates() {
         showStatus(listStatus, `No se pudieron leer los cambios locales: ${error.message}`, true);
         return false;
     }
-    const loadedTemplates = [];
-    const batchSize = 500;
-    let offset = 0;
-    while (true) {
-        const templatesResult = await supabase
-            .from('templates')
-            .select('id, country, file_name, content, status, created_at, review_comment')
-            .order('created_at', { ascending: false })
-            .range(offset, offset + batchSize - 1);
 
-        if (templatesResult.error) {
-            showStatus(listStatus, `No se pudieron cargar las plantillas: ${templatesResult.error.message}`, true);
-            return false;
-        }
-        loadedTemplates.push(...templatesResult.data);
-        if (templatesResult.data.length < batchSize) break;
-        offset += batchSize;
-    }
-    refutationsByTemplate = new Map();
-    loadedTemplates.filter(isTemplateRefutation).forEach(refutation => {
-        const templateId = refutation.content.plantilla_refutada_id;
-        const refutations = refutationsByTemplate.get(templateId) || [];
-        refutations.push({ reason: refutation.content.razon });
-        refutationsByTemplate.set(templateId, refutations);
-    });
-    const supersededTemplateIds = new Set(loadedTemplates
-        .map(getTemplateRefutationInfo)
-        .filter(Boolean)
-        .map(refutation => refutation.plantilla_refutada_id));
-    templates = loadedTemplates
-        .filter(template => !isTemplateRefutation(template)
-            && !(template.status === 'rejected' && supersededTemplateIds.has(template.id)));
-    templates.forEach(template => {
-        if (isShameContent(template.content)) {
-            pendingShameTemplateCountries.delete(template.id);
-            template.country = shameCountry;
-        } else if (locallyConfirmedShameTemplateIds.has(template.id)) {
-            template.content = { pais: shameCountry };
-            template.country = shameCountry;
-        } else if (pendingShameTemplateCountries.has(template.id)) {
-            template.country = shameCountry;
-        }
-    });
-
-    const templateIds = templates.map(template => template.id);
+    const openCategories = Object.entries(templateCategoryMenus)
+        .filter(([, menu]) => menu.open)
+        .map(([category, menu]) => ({
+            category,
+            countries: new Set([...templateLists[category].querySelectorAll('details[data-country]')]
+                .filter(countryMenu => countryMenu.open)
+                .map(countryMenu => countryMenu.dataset.country))
+        }));
+    dataLoadVersion += 1;
+    const version = dataLoadVersion;
+    templates = [];
     commentsByTemplate = new Map();
-    if (templateIds.length) {
-        const commentsResult = await supabase
-            .from('template_comments')
-            .select('template_id, json_path, comment')
-            .in('template_id', templateIds)
-            .order('created_at', { ascending: true });
-
-        if (commentsResult.error) {
-            showStatus(listStatus, `No se pudieron cargar los comentarios: ${commentsResult.error.message}`, true);
-            return false;
-        }
-        commentsResult.data.forEach(comment => {
-            const comments = commentsByTemplate.get(comment.template_id) || [];
-            comments.push(comment);
-            commentsByTemplate.set(comment.template_id, comments);
-        });
-
-    }
-
+    refutationsByTemplate = new Map();
+    categoryMetadata = new Map();
+    countryTemplateCache = new Map();
+    categoryMetadataRequests = new Map();
+    countryTemplateRequests = new Map();
+    Object.values(templateLists).forEach(list => list.replaceChildren());
     renderCountryOptions();
+    renderLoadedShameTemplates();
+
+    if (!openCategories.length) {
+        showStatus(listStatus, 'Caché vaciada; abre una categoría y luego un país para cargar sus plantillas.');
+        return true;
+    }
+    const refreshResults = await Promise.all(openCategories.map(async ({ category, countries }) => {
+        const loaded = await loadCategoryMetadata(category, countries, version);
+        if (!loaded) return false;
+        const countryResults = await Promise.all([...countries].map(country => {
+            const menu = [...templateLists[category].querySelectorAll('details[data-country]')]
+                .find(countryMenu => countryMenu.dataset.country === country);
+            return menu
+                ? loadCountryTemplates(category, country, menu.lastElementChild, version)
+                : Promise.resolve(true);
+        }));
+        return countryResults.every(Boolean);
+    }));
+    if (refreshResults.some(result => !result)) return false;
+    const restoredCountry = [...countryFilter.options].find(
+        option => normalizeCountry(option.value) === normalizeCountry(selectedCountry)
+    );
+    if (restoredCountry) countryFilter.value = restoredCountry.value;
     renderTemplates();
-    showStatus(listStatus, `${templates.length} plantillas cargadas.`);
+    showStatus(listStatus, 'Se actualizaron los países y las plantillas de los menús abiertos.');
     return true;
 }
 
@@ -1173,6 +1356,12 @@ document.getElementById('cerrar-sesion').addEventListener('click', () => {
     renderTemplates();
 });
 
+Object.entries(templateCategoryMenus).forEach(([category, menu]) => {
+    menu.addEventListener('toggle', () => {
+        if (menu.open) loadCategoryMetadata(category);
+    });
+});
+
 countryFilter.addEventListener('change', renderTemplates);
 statusFilter.addEventListener('change', renderTemplates);
 document.getElementById('actualizar-plantillas').addEventListener('click', refreshTemplates);
@@ -1218,4 +1407,21 @@ legacyForm.addEventListener('submit', async event => {
     }
 });
 
-refreshTemplates();
+let localShameStateError;
+try {
+    const localShameState = readLocalShameState();
+    locallyConfirmedShameTemplateIds = localShameState.confirmed;
+    pendingShameTemplateCountries = localShameState.pending;
+} catch (error) {
+    localShameStateError = error;
+}
+
+renderCountryOptions();
+renderTemplates();
+showStatus(
+    listStatus,
+    localShameStateError
+        ? `No se pudieron leer los cambios locales: ${localShameStateError.message}`
+        : 'Abre una categoría para cargar los países y luego un país para ver sus plantillas.',
+    Boolean(localShameStateError)
+);

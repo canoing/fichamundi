@@ -65,40 +65,41 @@
                     </div>
                 </div>
                 <div class="acciones">
-                    <button id="actualizar-plantillas" class="btn btn-secondary" type="button">Actualizar lista</button>
+                    <button id="actualizar-plantillas" class="btn btn-secondary" type="button">Actualizar menús abiertos</button>
                 </div>
                 <p id="estado-lista" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+                <p class="inicio-descripcion">Abre una categoría para cargar sus países y abre un país para cargar sus plantillas.</p>
                 <div class="plantillas-categorias">
-                    <section class="plantilla-categoria">
-                        <h3>Barcos</h3>
+                    <details class="plantilla-categoria" data-plantilla-categoria="naval">
+                        <summary>Barcos</summary>
                         <div id="lista-plantillas-buques" class="opciones-modulo"></div>
-                    </section>
-                    <section class="plantilla-categoria">
-                        <h3>Aviones</h3>
+                    </details>
+                    <details class="plantilla-categoria" data-plantilla-categoria="aircraft">
+                        <summary>Aviones</summary>
                         <div id="lista-plantillas-aviones" class="opciones-modulo"></div>
-                    </section>
-                    <section class="plantilla-categoria">
-                        <h3>Tanques</h3>
+                    </details>
+                    <details class="plantilla-categoria" data-plantilla-categoria="tank">
+                        <summary>Tanques</summary>
                         <div id="lista-plantillas-tanques" class="opciones-modulo"></div>
-                    </section>
-                    <section class="plantilla-categoria">
-                        <h3>Divisiones</h3>
+                    </details>
+                    <details class="plantilla-categoria" data-plantilla-categoria="infantry">
+                        <summary>Divisiones</summary>
                         <div id="lista-plantillas-divisiones" class="opciones-modulo"></div>
-                    </section>
-                    <section class="plantilla-categoria">
-                        <h3>El viejo Valky</h3>
+                    </details>
+                    <details class="plantilla-categoria" data-plantilla-categoria="legacy">
+                        <summary>El viejo Valky</summary>
                         <div id="lista-plantillas-viejo-valky" class="opciones-modulo"></div>
-                    </section>
-                    <section class="plantilla-categoria">
-                        <h3>Otras plantillas</h3>
+                    </details>
+                    <details class="plantilla-categoria" data-plantilla-categoria="other">
+                        <summary>Otras plantillas</summary>
                         <div id="lista-plantillas-otras" class="opciones-modulo"></div>
-                    </section>
+                    </details>
                 </div>
-                <section class="plantilla-categoria">
-                    <h3>Plantilla de la vergueza</h3>
+                <details class="plantilla-categoria" id="seccion-plantillas-verguenza">
+                    <summary>Plantilla de la vergueza</summary>
                     <p class="inicio-descripcion">plantillas para borra.</p>
                     <div id="lista-plantillas-verguenza" class="opciones-modulo"></div>
-                </section>
+                </details>
             </section>
 
                <section class="seccion">

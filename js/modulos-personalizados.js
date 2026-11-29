@@ -67,6 +67,13 @@ const pendingList = document.getElementById('lista-pendientes-modulos');
 let approvedModules = [];
 let rejectedModules = [];
 let approvedLegacyModules = [];
+let divisionWeaponModules = [];
+const catalogMetadata = new Map();
+const countryContentCache = new Map();
+const countryContentRequests = new Map();
+const approvedSourceCountries = new Set();
+const openCountryMenus = new Set();
+let divisionWeaponSourcesLoaded = false;
 let sourcesByKey = new Map();
 let moderatorKey = '';
 let pendingModules = [];
@@ -80,6 +87,21 @@ function setStatus(element, message, isError = false) {
 
 function normalizeCountry(country) {
     return String(country || '').trim().toLocaleLowerCase('es');
+}
+
+function catalogKey(status, vehicle, country = '') {
+    return `${status}:${vehicle}:${normalizeCountry(country)}`;
+}
+
+async function fetchAllRows(createQuery) {
+    const rows = [];
+    const pageSize = 500;
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await createQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) return rows;
+    }
 }
 
 function vehicleTypeOptions(vehicle) {
@@ -325,22 +347,20 @@ function definirCamposArmamentoTanque() {
 
 // Devuelve las armas de división aprobadas como fuentes copiables.
 function armasDivisionComoArmamentoTanque() {
-    return approvedModules
-        .filter(module => module.vehicle === 'infantry' && module.module_type === 'weapon')
-        .map(module => ({
-            // El prefijo "Arma de división:" deja claro el origen. No se filtra
-            // por país: la lista muestra todas las armas aprobadas y el país
-            // aparece en la propia opción.
-            label: `Arma de división: ${module.content?.nombre || 'Sin nombre'}${module.country ? ` · ${module.country}` : ''} · ${Number(module.price || 0).toFixed(2)} M`,
-            content: {
-                nombre: module.content?.nombre || '',
-                ataque: Number(module.content?.ataque) || 0,
-                coste: Number(module.price) || 0,
-                // peso y espacios_piezas quedan vacíos: los decide el usuario.
-                peso: '',
-                espacios_piezas: ''
-            }
-        }));
+    return divisionWeaponModules.map(module => ({
+        // El prefijo "Arma de división:" deja claro el origen. No se filtra
+        // por país: la lista muestra todas las armas aprobadas y el país
+        // aparece en la propia opción.
+        label: `Arma de división: ${module.content?.nombre || 'Sin nombre'}${module.country ? ` · ${module.country}` : ''} · ${Number(module.price || 0).toFixed(2)} M`,
+        content: {
+            nombre: module.content?.nombre || '',
+            ataque: Number(module.content?.ataque) || 0,
+            coste: Number(module.price) || 0,
+            // peso y espacios_piezas quedan vacíos: los decide el usuario.
+            peso: '',
+            espacios_piezas: ''
+        }
+    }));
 }
 
 // Convierte el contenido de un arma de división al shape de armamento de tanque.
@@ -409,10 +429,52 @@ function updateModuleTypes() {
     typeSelect.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
 }
 
+async function loadApprovedSourcesForCountry(country) {
+    const countryName = String(country || '').trim();
+    const countryKey = normalizeCountry(countryName);
+    if (!countryKey || approvedSourceCountries.has(countryKey)) return;
+
+    const data = await fetchAllRows(() => supabase
+        .from('custom_modules')
+        .select('id, revision_of, vehicle, module_type, country, content, price, status, is_current, created_at')
+        .eq('status', 'approved')
+        .eq('is_current', true)
+        .eq('country', countryName.toLocaleUpperCase('es'))
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true }));
+
+    approvedModules = approvedModules.filter(module => normalizeCountry(module.country) !== countryKey);
+    approvedModules.push(...data);
+    Object.keys(approvedLists).forEach(vehicle => {
+        countryContentCache.set(
+            catalogKey('approved', vehicle, countryName),
+            data.filter(module => module.vehicle === vehicle)
+        );
+    });
+    approvedSourceCountries.add(countryKey);
+}
+
+async function loadDivisionWeaponSources() {
+    if (divisionWeaponSourcesLoaded) return;
+    divisionWeaponModules = await fetchAllRows(() => supabase
+        .from('custom_modules')
+        .select('id, vehicle, module_type, country, content, price')
+        .eq('status', 'approved')
+        .eq('is_current', true)
+        .eq('vehicle', 'infantry')
+        .eq('module_type', 'weapon')
+        .order('country', { ascending: true })
+        .order('id', { ascending: true }));
+    divisionWeaponSourcesLoaded = true;
+}
+
 async function refreshSources() {
     const vehicle = vehicleSelect.value;
     const type = typeSelect.value;
-    const country = countryInput.value.trim().toLocaleLowerCase('es');
+    const countryName = countryInput.value.trim();
+    await loadApprovedSourcesForCountry(countryName);
+    if (esArmamentoTanque(vehicle, type)) await loadDivisionWeaponSources();
+    const country = normalizeCountry(countryName);
     const builtIn = sources.get(keyFor(vehicle, type)) || [];
     const approved = approvedModules.filter(module =>
         module.vehicle === vehicle && module.module_type === type &&
@@ -448,6 +510,7 @@ function esArmamentoTanque(vehicle, type) {
 function refreshCountryOptions() {
     const countriesByKey = new Map();
     [
+        ...[...catalogMetadata.values()].flat(),
         ...approvedModules.map(module => module.country),
         ...rejectedModules.map(module => module.country),
         ...approvedLegacyModules.map(module => module.country)
@@ -463,6 +526,194 @@ function refreshCountryOptions() {
     countries.forEach(country => countryFilter.add(new Option(country, country)));
     const selectedOption = countries.find(country => normalizeCountry(country) === normalizeCountry(selected));
     if (selectedOption) countryFilter.value = selectedOption;
+}
+
+function catalogStatusElement(status) {
+    if (status === 'rejected') return rejectedCatalogStatus;
+    if (status === 'legacy') return legacyModulesStatus;
+    return catalogStatus;
+}
+
+function renderCatalogForStatus(status) {
+    if (status === 'rejected') renderRejectedModules();
+    else renderApprovedModules();
+}
+
+async function loadCategoryMetadata(status, vehicle, force = false) {
+    const key = `${status}:${vehicle}`;
+    if (!force && catalogMetadata.has(key)) return catalogMetadata.get(key);
+
+    const statusElement = catalogStatusElement(status);
+    setStatus(statusElement, 'Cargando países...');
+    let rows;
+    if (status === 'legacy') {
+        rows = await fetchAllRows(() => supabase
+            .from('templates')
+            .select('id, country')
+            .eq('status', 'approved')
+            .eq('content->>formato', 'viejo_valky')
+            .eq('content->>destino', 'modulo')
+            .order('country', { ascending: true })
+            .order('id', { ascending: true }));
+    } else {
+        rows = await fetchAllRows(() => {
+            let query = supabase
+                .from('custom_modules')
+                .select('id, country')
+                .eq('status', status)
+                .eq('vehicle', vehicle)
+                .order('country', { ascending: true })
+                .order('id', { ascending: true });
+            if (status === 'approved') query = query.eq('is_current', true);
+            return query;
+        });
+    }
+
+    const countriesByKey = new Map();
+    rows.forEach(row => {
+        const country = String(row.country || '').trim();
+        const countryKey = normalizeCountry(country);
+        if (countryKey && !countriesByKey.has(countryKey)) countriesByKey.set(countryKey, country);
+    });
+    const countries = [...countriesByKey.values()].sort((left, right) => left.localeCompare(right, 'es'));
+    catalogMetadata.set(key, countries);
+    refreshCountryOptions();
+    renderCatalogForStatus(status);
+    setStatus(statusElement, '');
+    return countries;
+}
+
+function createCountryAccordion(status, vehicle, country, cards, emptyMessage) {
+    const key = catalogKey(status, vehicle, country);
+    const countryMenu = document.createElement('details');
+    countryMenu.className = 'publicaciones-pais';
+    countryMenu.dataset.country = country;
+    const summary = document.createElement('summary');
+    summary.textContent = country;
+    const content = document.createElement('div');
+    content.className = 'opciones-modulo';
+    if (cards.length) {
+        content.append(...cards);
+    } else {
+        content.append(Object.assign(document.createElement('p'), {
+            className: 'inicio-descripcion',
+            textContent: countryContentCache.has(key)
+                ? emptyMessage
+                : 'Abre este país para cargar sus módulos.'
+        }));
+    }
+    countryMenu.append(summary, content);
+    countryMenu.open = openCountryMenus.has(key);
+    countryMenu.addEventListener('toggle', () => {
+        if (!countryMenu.open) {
+            openCountryMenus.delete(key);
+            return;
+        }
+        openCountryMenus.add(key);
+        if (!countryContentCache.has(key)) {
+            content.replaceChildren(Object.assign(document.createElement('p'), {
+                className: 'inicio-descripcion',
+                textContent: 'Cargando módulos...'
+            }));
+        }
+        loadCountryContent(status, vehicle, country).catch(error => {
+            setStatus(catalogStatusElement(status), `No se pudieron cargar los módulos de ${country}: ${error.message}`, true);
+            content.replaceChildren(Object.assign(document.createElement('p'), {
+                className: 'inicio-descripcion',
+                textContent: 'No se pudieron cargar los módulos. Intenta actualizar el catálogo.'
+            }));
+        });
+    });
+    if (countryMenu.open) {
+        loadCountryContent(status, vehicle, country).catch(error => {
+            setStatus(catalogStatusElement(status), `No se pudieron cargar los módulos de ${country}: ${error.message}`, true);
+        });
+    }
+    return countryMenu;
+}
+
+function renderCountryGroups(list, status, vehicle, groupedModules, emptyMessage) {
+    list.replaceChildren();
+    const countries = catalogMetadata.get(`${status}:${vehicle}`);
+    if (!countries) {
+        list.append(Object.assign(document.createElement('p'), {
+            className: 'inicio-descripcion',
+            textContent: 'Abre esta categoría para cargar sus países.'
+        }));
+        return;
+    }
+    const selectedCountry = normalizeCountry(countryFilter.value);
+    const filteredCountries = countries.filter(country =>
+        !selectedCountry || normalizeCountry(country) === selectedCountry
+    );
+    filteredCountries.forEach(country => {
+        const group = groupedModules.get(normalizeCountry(country));
+        list.append(createCountryAccordion(status, vehicle, country, group?.cards || [], emptyMessage));
+    });
+    if (!filteredCountries.length) {
+        list.append(Object.assign(document.createElement('p'), {
+            className: 'inicio-descripcion',
+            textContent: countries.length
+                ? 'No hay países que coincidan con este filtro.'
+                : 'No hay módulos disponibles en esta categoría.'
+        }));
+    }
+}
+
+async function loadCountryContent(status, vehicle, country, force = false) {
+    const key = catalogKey(status, vehicle, country);
+    if (!force && countryContentCache.has(key)) return countryContentCache.get(key);
+    if (countryContentRequests.has(key)) return countryContentRequests.get(key);
+
+    const request = fetchAllRows(() => {
+        if (status === 'legacy') {
+            return supabase
+                .from('templates')
+                .select('id, country, content, created_at')
+                .eq('status', 'approved')
+                .eq('country', country)
+                .eq('content->>formato', 'viejo_valky')
+                .eq('content->>destino', 'modulo')
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true });
+        }
+        let query = supabase
+            .from('custom_modules')
+            .select(status === 'approved'
+                ? 'id, revision_of, vehicle, module_type, country, content, price, status, is_current, created_at'
+                : 'id, vehicle, module_type, country, content, price, status, is_current, created_at, reviewed_at, review_comment')
+            .eq('status', status)
+            .eq('vehicle', vehicle)
+            .eq('country', country);
+        if (status === 'approved') query = query.eq('is_current', true);
+        return query
+            .order(status === 'rejected' ? 'reviewed_at' : 'created_at', { ascending: false })
+            .order('id', { ascending: true });
+    }).then(rows => {
+        countryContentCache.set(key, rows);
+        if (status === 'legacy') {
+            approvedLegacyModules = approvedLegacyModules.filter(module =>
+                normalizeCountry(module.country) !== normalizeCountry(country)
+            );
+            approvedLegacyModules.push(...rows);
+        } else if (status === 'rejected') {
+            rejectedModules = rejectedModules.filter(module =>
+                module.vehicle !== vehicle || normalizeCountry(module.country) !== normalizeCountry(country)
+            );
+            rejectedModules.push(...rows);
+        } else {
+            approvedModules = approvedModules.filter(module =>
+                module.vehicle !== vehicle || normalizeCountry(module.country) !== normalizeCountry(country)
+            );
+            approvedModules.push(...rows);
+        }
+        refreshCountryOptions();
+        renderCatalogForStatus(status);
+        setStatus(catalogStatusElement(status), '');
+        return rows;
+    }).finally(() => countryContentRequests.delete(key));
+    countryContentRequests.set(key, request);
+    return request;
 }
 
 function renderApprovedModules() {
@@ -512,31 +763,10 @@ function renderApprovedModules() {
         groupedModules[module.vehicle]?.set(countryKey, countryGroup);
     });
     Object.entries(approvedLists).forEach(([vehicle, list]) => {
-        const countryGroups = groupedModules[vehicle];
-        list.replaceChildren();
-        [...countryGroups.values()]
-            .sort((left, right) => left.name.localeCompare(right.name, 'es'))
-            .forEach(({ name: country, cards }) => {
-                const section = document.createElement('section');
-                section.className = 'publicaciones-pais';
-                const heading = document.createElement('h4');
-                heading.textContent = country;
-                const countryList = document.createElement('div');
-                countryList.className = 'opciones-modulo';
-                countryList.append(...cards);
-                section.append(heading, countryList);
-                list.append(section);
-            });
-        if (!countryGroups.size) {
-            list.append(Object.assign(document.createElement('p'), {
-                className: 'inicio-descripcion',
-                textContent: 'No hay módulos aprobados para este grupo y filtro.'
-            }));
-        }
+        renderCountryGroups(list, 'approved', vehicle, groupedModules[vehicle], 'No hay módulos aprobados para este país.');
     });
-    setStatus(catalogStatus, filtered.length ? '' : 'No hay módulos aprobados para este filtro.');
 
-    legacyModulesList.replaceChildren();
+    const legacyCountries = new Map();
     filteredLegacy.forEach(module => {
         const card = document.createElement('article');
         card.className = 'opcion-modulo';
@@ -544,11 +774,45 @@ function renderApprovedModules() {
         title.textContent = `${module.country} · ${new Date(module.created_at).toLocaleDateString('es')}`;
         const text = document.createElement('pre');
         text.className = 'legacy-valky-text';
-        text.textContent = module.content.texto;
+        text.textContent = module.content?.texto || '';
         card.append(title, text);
-        legacyModulesList.append(card);
+        const countryName = String(module.country || '').trim() || 'Sin país';
+        const countryKey = normalizeCountry(countryName);
+        const group = legacyCountries.get(countryKey) || { name: countryName, cards: [] };
+        group.cards.push(card);
+        legacyCountries.set(countryKey, group);
     });
-    setStatus(legacyModulesStatus, filteredLegacy.length ? '' : 'No hay módulos antiguos aprobados para este filtro.');
+    legacyModulesList.replaceChildren();
+    const legacyCountriesMetadata = catalogMetadata.get('legacy:legacy');
+    if (!legacyCountriesMetadata) {
+        legacyModulesList.append(Object.assign(document.createElement('p'), {
+            className: 'inicio-descripcion',
+            textContent: 'Abre esta categoría para cargar sus países.'
+        }));
+    } else {
+        const selectedCountry = normalizeCountry(countryFilter.value);
+        const countries = legacyCountriesMetadata.filter(name =>
+            !selectedCountry || normalizeCountry(name) === selectedCountry
+        );
+        countries.forEach(name => {
+            const group = legacyCountries.get(normalizeCountry(name));
+            legacyModulesList.append(createCountryAccordion(
+                'legacy',
+                'legacy',
+                name,
+                group?.cards || [],
+                'No hay módulos antiguos aprobados para este país.'
+            ));
+        });
+        if (!countries.length) {
+            legacyModulesList.append(Object.assign(document.createElement('p'), {
+                className: 'inicio-descripcion',
+                textContent: legacyCountriesMetadata.length
+                    ? 'No hay países que coincidan con este filtro.'
+                    : 'No hay módulos antiguos aprobados.'
+            }));
+        }
+    }
 }
 
 function renderRejectedModules() {
@@ -622,29 +886,8 @@ function renderRejectedModules() {
     });
 
     Object.entries(rejectedLists).forEach(([vehicle, list]) => {
-        const countryGroups = groupedModules[vehicle];
-        list.replaceChildren();
-        [...countryGroups.values()]
-            .sort((left, right) => left.name.localeCompare(right.name, 'es'))
-            .forEach(({ name, cards }) => {
-                const section = document.createElement('section');
-                section.className = 'publicaciones-pais';
-                const heading = document.createElement('h4');
-                heading.textContent = name;
-                const countryList = document.createElement('div');
-                countryList.className = 'opciones-modulo';
-                countryList.append(...cards);
-                section.append(heading, countryList);
-                list.append(section);
-            });
-        if (!countryGroups.size) {
-            list.append(Object.assign(document.createElement('p'), {
-                className: 'inicio-descripcion',
-                textContent: 'No hay módulos rechazados para este grupo y filtro.'
-            }));
-        }
+        renderCountryGroups(list, 'rejected', vehicle, groupedModules[vehicle], 'No hay módulos rechazados para este país.');
     });
-    setStatus(rejectedCatalogStatus, filtered.length ? '' : 'No hay módulos rechazados para este filtro.');
 }
 
 function renderReviewFields(container, module) {
@@ -681,9 +924,9 @@ function renderPendingModules() {
     };
     const groupedModules = new Map(
         Object.keys(categories).map(vehicle => {
-            const section = document.createElement('section');
+            const section = document.createElement('details');
             section.className = 'modulo-categoria-lista';
-            const heading = document.createElement('h3');
+            const heading = document.createElement('summary');
             heading.textContent = categories[vehicle];
             const list = document.createElement('div');
             list.className = 'opciones-modulo';
@@ -733,9 +976,12 @@ function renderPendingModules() {
                 });
                 if (error) throw error;
                 setStatus(moderationStatus, 'Revisión guardada.');
+                invalidateCountryData(module.country);
                 await loadPendingModules();
-                await loadApprovedModules();
-                await loadRejectedModules();
+                await refreshOpenCatalog();
+                if (normalizeCountry(countryInput.value) === normalizeCountry(module.country)) {
+                    await refreshSources();
+                }
             } catch (error) {
                 setStatus(moderationStatus, `No se pudo guardar la revisión: ${error.message}`, true);
             } finally {
@@ -772,16 +1018,17 @@ function renderPendingModules() {
         [...countries.values()]
             .sort((left, right) => left.name.localeCompare(right.name, 'es'))
             .forEach(({ name: country, cards }) => {
-                const countrySection = document.createElement('section');
+                const countrySection = document.createElement('details');
                 countrySection.className = 'publicaciones-pais';
-                const countryHeading = document.createElement('h4');
-                countryHeading.append(createCountryMenuButton(country, () => {
-                    economyMenu.show(country, Boolean(moderatorKey))
-                        .catch(error => setStatus(moderationStatus, `No se pudo cargar la guía económica: ${error.message}`, true));
-                }));
+                countrySection.dataset.country = country;
+                const countryHeading = document.createElement('summary');
+                countryHeading.textContent = country;
                 const countryList = document.createElement('div');
                 countryList.className = 'opciones-modulo';
-                countryList.append(...cards);
+                countryList.append(createCountryMenuButton(country, () => {
+                    economyMenu.show(country, Boolean(moderatorKey))
+                        .catch(error => setStatus(moderationStatus, `No se pudo cargar la guía económica: ${error.message}`, true));
+                }), ...cards);
                 countrySection.append(countryHeading, countryList);
                 list.append(countrySection);
             });
@@ -796,51 +1043,51 @@ function renderPendingModules() {
     });
 }
 
-async function loadApprovedModules() {
-    setStatus(catalogStatus, 'Cargando módulos aprobados...');
-    const { data, error } = await supabase
-        .from('custom_modules')
-        .select('id, revision_of, vehicle, module_type, country, content, price, status, is_current, created_at')
-        .eq('status', 'approved')
-        .eq('is_current', true)
-        .order('created_at', { ascending: false });
-    if (error) throw error;
-    approvedModules = data || [];
-    refreshCountryOptions();
-    renderApprovedModules();
-    await refreshSources();
+function invalidateCountryData(country) {
+    const countryKey = normalizeCountry(country);
+    approvedModules = approvedModules.filter(module => normalizeCountry(module.country) !== countryKey);
+    rejectedModules = rejectedModules.filter(module => normalizeCountry(module.country) !== countryKey);
+    approvedLegacyModules = approvedLegacyModules.filter(module => normalizeCountry(module.country) !== countryKey);
+    approvedSourceCountries.delete(countryKey);
+    Object.keys(approvedLists).forEach(vehicle => {
+        catalogMetadata.delete(`approved:${vehicle}`);
+        catalogMetadata.delete(`rejected:${vehicle}`);
+    });
+    ['approved', 'rejected', 'legacy'].forEach(status => {
+        Object.keys(approvedLists).forEach(vehicle => countryContentCache.delete(catalogKey(status, vehicle, country)));
+    });
+    countryContentCache.delete(catalogKey('legacy', 'legacy', country));
 }
 
-async function loadRejectedModules() {
-    setStatus(rejectedCatalogStatus, 'Cargando módulos rechazados...');
-    const { data, error } = await supabase
-        .from('custom_modules')
-        .select('id, vehicle, module_type, country, content, price, status, is_current, created_at, reviewed_at, review_comment')
-        .eq('status', 'rejected')
-        .order('reviewed_at', { ascending: false });
-    if (error) {
-        setStatus(rejectedCatalogStatus, `No se pudieron cargar los módulos rechazados: ${error.message}`, true);
-        throw error;
+async function refreshOpenCatalog() {
+    const openCategories = [...document.querySelectorAll('details[data-catalog-status][open]')];
+    if (!openCategories.length) {
+        setStatus(catalogStatus, 'Abre una categoría para actualizar sus países y módulos.');
+        return;
     }
-    rejectedModules = data || [];
+    const results = await Promise.all(openCategories.map(async category => {
+        const status = category.dataset.catalogStatus;
+        const vehicle = category.dataset.catalogVehicle || 'legacy';
+        try {
+            await loadCategoryMetadata(status, vehicle, true);
+            const openCountries = [...category.querySelectorAll('details[data-country][open]')];
+            await Promise.all(openCountries.map(countryMenu =>
+                loadCountryContent(status, vehicle, countryMenu.dataset.country, true)
+            ));
+            return true;
+        } catch (error) {
+            setStatus(catalogStatusElement(status), `No se pudo actualizar el catálogo: ${error.message}`, true);
+            return false;
+        }
+    }));
     refreshCountryOptions();
+    renderApprovedModules();
     renderRejectedModules();
-    renderApprovedModules();
-}
-
-async function loadApprovedLegacyModules() {
-    const { data, error } = await supabase
-        .from('templates')
-        .select('id, country, content, created_at')
-        .eq('status', 'approved')
-        .eq('content->>formato', 'viejo_valky')
-        .eq('content->>destino', 'modulo')
-        .order('created_at', { ascending: false })
-        .limit(100);
-    if (error) throw error;
-    approvedLegacyModules = data || [];
-    refreshCountryOptions();
-    renderApprovedModules();
+    if (results.every(Boolean)) {
+        setStatus(catalogStatus, 'Los menús abiertos se actualizaron.');
+        setStatus(rejectedCatalogStatus, '');
+        setStatus(legacyModulesStatus, '');
+    }
 }
 
 async function loadPendingModules() {
@@ -851,6 +1098,16 @@ async function loadPendingModules() {
     pendingModules = Array.isArray(data) ? data : [];
     renderPendingModules();
 }
+
+document.querySelectorAll('details[data-catalog-status]').forEach(category => {
+    category.addEventListener('toggle', () => {
+        if (!category.open) return;
+        const status = category.dataset.catalogStatus;
+        const vehicle = category.dataset.catalogVehicle || 'legacy';
+        loadCategoryMetadata(status, vehicle)
+            .catch(error => setStatus(catalogStatusElement(status), `No se pudieron cargar los países: ${error.message}`, true));
+    });
+});
 
 vehicleSelect.addEventListener('change', () => {
     updateModuleTypes();
@@ -918,7 +1175,7 @@ document.getElementById('limpiar-modulo').addEventListener('click', () => {
     });
 });
 document.getElementById('actualizar-catalogo').addEventListener('click', () => {
-    Promise.all([loadApprovedModules(), loadApprovedLegacyModules(), loadRejectedModules()])
+    refreshOpenCatalog()
         .catch(error => setStatus(catalogStatus, `No se pudo actualizar el catálogo: ${error.message}`, true));
 });
 
@@ -966,6 +1223,6 @@ if (vehicleTypeOptions(vehicleSelect.value).some(([type]) => type === params.get
     typeSelect.value = params.get('type');
 }
 
-Promise.all([loadBuiltInSources(), loadApprovedModules(), loadApprovedLegacyModules(), loadRejectedModules()])
+Promise.all([loadBuiltInSources()])
     .then(() => refreshSources())
-    .catch(error => setStatus(catalogStatus, `No se pudo cargar el catálogo de módulos: ${error.message}`, true));
+    .catch(error => setStatus(submitStatus, `No se pudieron cargar las fuentes de módulos: ${error.message}`, true));
