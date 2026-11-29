@@ -10,6 +10,11 @@ const publicationStatus = document.getElementById('estado-publicacion-pais');
 const researchNames = new Map();
 const approvedModulesByCountry = new Map();
 const approvedTemplatesByCountry = new Map();
+const countryNames = new Map();
+const countryArticlesByName = new Map();
+const approvedModuleRequests = new Map();
+const approvedTemplateRequests = new Map();
+const liveResearchRequests = new Map();
 const economyFields = [
     ['gdp_latest', 'PIB más reciente (último valor proporcionado por Yair)', 'number'],
     ['military_spending', 'Gasto militar (% del PIB)', 'number'],
@@ -30,10 +35,9 @@ const researchStatusLabels = {
     completed: 'Investigado'
 };
 const liveResearchByCountry = new Map();
-let liveResearchLoaded = false;
 let communityPosts = [];
-let approvedModulesLoaded = false;
-let approvedTemplatesLoaded = false;
+let researchNamesRequest;
+let allApprovedTemplatesRequest;
 
 if (menuToggle && navMenu) {
     menuToggle.addEventListener('click', () => {
@@ -69,9 +73,9 @@ function normalizeText(value) {
     return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
 }
 
-function renderSnapshotList(article, title, items, formatItem) {
+function renderSnapshotList(article, title, items, formatItem, includeHeading = true) {
     const section = createElement('section', undefined, 'wiki-publication-section');
-    section.append(createElement('h3', title));
+    if (includeHeading) section.append(createElement('h3', title));
     const entries = Array.isArray(items)
         ? items.filter(item => typeof item === 'string' ? item.trim() : item && typeof item === 'object')
         : [];
@@ -146,7 +150,6 @@ function groupModulesByName(modules) {
 }
 
 function formatGroupedModule(group) {
-    if (group.count < 2) return group.name;
     const classifications = [...group.classifications];
     return classifications.length
         ? `${group.name} (${classifications.join('; ')})`
@@ -183,9 +186,9 @@ function getTemplateCategory(template) {
     return 'other';
 }
 
-function renderArmamentCatalog(parent, templates, fallbackNames = []) {
+function renderArmamentCatalog(parent, templates, fallbackNames = [], includeHeading = true) {
     const section = createElement('section', undefined, 'wiki-publication-section wiki-armament-catalog');
-    section.append(createElement('h3', 'Armamento aprobado'));
+    if (includeHeading) section.append(createElement('h3', 'Armamento aprobado'));
     const groups = new Map(armamentCategories.map(([category]) => [category, []]));
     templates.forEach(template => groups.get(getTemplateCategory(template)).push(template.name));
     if (!templates.length) groups.get('other').push(...fallbackNames);
@@ -206,9 +209,9 @@ function renderArmamentCatalog(parent, templates, fallbackNames = []) {
     parent.append(section);
 }
 
-function renderEconomy(article, economy) {
+function renderEconomy(article, economy, includeHeading = true) {
     const section = createElement('section', undefined, 'wiki-publication-section');
-    section.append(createElement('h3', 'Datos económicos'));
+    if (includeHeading) section.append(createElement('h3', 'Datos económicos'));
     const definitions = createElement('dl', undefined, 'wiki-economy-grid');
     economyFields.forEach(([key, label]) => {
         const value = economy?.[key];
@@ -275,11 +278,9 @@ function appendLiveResearchItems(entries, blank) {
     return fragment;
 }
 
-function renderLiveResearch(article, country) {
-    if (!liveResearchLoaded) return;
-    const items = getLiveCountryResearch(country);
+function renderLiveResearch(article, country, items = getLiveCountryResearch(country), includeHeading = true) {
     const section = createElement('section', undefined, 'wiki-publication-section wiki-research-section');
-    section.append(createElement('h3', 'Investigaciones en curso e investigadas'));
+    if (includeHeading) section.append(createElement('h3', 'Investigaciones en curso e investigadas'));
     section.append(appendLiveResearchItems(
         items,
         'No hay investigaciones en proceso ni investigadas para este país.'
@@ -421,7 +422,7 @@ function createEditForm(post, article) {
             if (!data) throw new Error('No se encontró la publicación para confirmar los cambios.');
             changesSaved = true;
             communityPosts = communityPosts.map(item => item.id === data.id ? data : item);
-            renderCommunityPosts();
+            renderCommunityPostContent(data, article);
             filterCountries();
             showStatus(publicationStatus, `Se actualizaron los datos de ${post.country}.`);
         } catch (error) {
@@ -436,11 +437,53 @@ function createEditForm(post, article) {
     return form;
 }
 
-function renderCommunityPost(post) {
-    const article = createElement('details', undefined, 'research-publication');
+function createLazySection(parent, title, load) {
+    const details = createElement('details');
+    details.className = 'research-branch wiki-lazy-section';
+    details.append(createElement('summary', title));
+    const body = createElement('div', undefined, 'wiki-lazy-section-content');
+    details.append(body);
+    let loaded = false;
+    let loading = false;
+    details.addEventListener('toggle', () => {
+        if (!details.open || loaded || loading) return;
+        loading = true;
+        body.replaceChildren(createElement('p', 'Cargando...', 'wiki-empty wiki-loading'));
+        Promise.resolve()
+            .then(() => load(body))
+            .then(() => {
+                loaded = true;
+                body.querySelector('.wiki-loading')?.remove();
+            })
+            .catch(error => {
+                body.replaceChildren(createElement(
+                    'p',
+                    `No se pudo cargar ${title.toLocaleLowerCase('es')}: ${error.message}`,
+                    'wiki-empty'
+                ));
+            })
+            .finally(() => { loading = false; });
+    });
+    parent.append(details);
+    return details;
+}
+
+function updateCountrySearch(article, country, post) {
+    article.dataset.searchText = getPostSearchText(post || {
+        country,
+        content: '',
+        economy: {},
+        investigations: []
+    });
+    updateWikiStatus();
+    filterCountries();
+}
+
+function renderCommunityPostContent(post, article) {
+    article.replaceChildren();
+    article.dataset.loaded = 'true';
     article.id = `publicacion-pais-${post.id}`;
     article.dataset.searchText = getPostSearchText(post);
-
     const date = new Date(post.created_at).toLocaleString('es', {
         dateStyle: 'medium',
         timeStyle: 'short'
@@ -451,31 +494,46 @@ function renderCommunityPost(post) {
     article.append(summary);
 
     const content = createElement('div', undefined, 'research-publication-content');
-    const narrativeSection = createElement('section', undefined, 'wiki-publication-section wiki-narrative-section');
-    narrativeSection.append(createElement('h3', 'Descripción'));
-    const narrative = createElement('p', post.content, 'wiki-narrative');
-    narrative.style.whiteSpace = 'pre-wrap';
-    narrativeSection.append(narrative);
-    content.append(narrativeSection);
-    renderEconomy(content, post.economy);
-
-    const countryKey = normalizeText(post.country);
-    const storedModules = Array.isArray(post.approved_modules) ? post.approved_modules : [];
-    const modules = approvedModulesLoaded
-        ? approvedModulesByCountry.get(countryKey) || []
-        : storedModules;
-    const countryTemplates = approvedTemplatesLoaded
-        ? approvedTemplatesByCountry.get(countryKey) || []
-        : [];
-    const templateNames = approvedTemplatesLoaded
-        ? [...new Set(countryTemplates.map(template => template.name))]
-        : (Array.isArray(post.weapons) ? post.weapons : []);
-    const catalog = createElement('div', undefined, 'wiki-catalog-grid');
-    renderArmamentCatalog(catalog, countryTemplates, templateNames);
-    renderSnapshotList(catalog, 'Módulos aprobados', groupModulesByName(modules), formatGroupedModule);
-    content.append(catalog);
-    renderArmamentInventory(content, post, countryTemplates);
-    renderLiveResearch(content, post.country);
+    createLazySection(content, 'Descripción', container => {
+        const narrative = createElement('p', post.content, 'wiki-narrative');
+        narrative.style.whiteSpace = 'pre-wrap';
+        container.append(narrative);
+    });
+    createLazySection(content, 'Datos económicos', container => {
+        renderEconomy(container, post.economy, false);
+    });
+    createLazySection(content, 'Armamento aprobado', async container => {
+        const templates = await loadApprovedTemplatesForCountry(post.country);
+        renderArmamentCatalog(
+            container,
+            templates,
+            Array.isArray(post.weapons) ? [...new Set(post.weapons)] : [],
+            false
+        );
+        updateCountrySearch(article, post.country, post);
+    });
+    createLazySection(content, 'Módulos aprobados', async container => {
+        const modules = await loadApprovedModulesForCountry(post.country);
+        renderSnapshotList(
+            container,
+            'Módulos aprobados',
+            groupModulesByName(modules),
+            formatGroupedModule,
+            false
+        );
+        updateCountrySearch(article, post.country, post);
+    });
+    createLazySection(content, 'Armamento en servicio y presupuesto', async container => {
+        await loadAllApprovedTemplates();
+        const templates = approvedTemplatesByCountry.get(normalizeText(post.country)) || [];
+        renderArmamentInventory(container, post, templates);
+        updateCountrySearch(article, post.country, post);
+    });
+    createLazySection(content, 'Investigaciones en curso e investigadas', async container => {
+        const items = await loadLiveResearch(post.country);
+        renderLiveResearch(container, post.country, items, false);
+        updateCountrySearch(article, post.country, post);
+    });
 
     const editButton = createElement('button', 'Editar información');
     editButton.className = 'btn btn-secondary';
@@ -489,7 +547,6 @@ function renderCommunityPost(post) {
     });
     content.append(editButton, form);
     article.append(content);
-    countryArticles.append(article);
 }
 
 function formatMillions(value) {
@@ -653,7 +710,7 @@ function getTemplatePrice(template) {
     return null;
 }
 
-function renderArmamentInventory(parent, post, templates) {
+function renderArmamentInventory(parent, post, templates, allTemplatesLoaded = true) {
     const countryKey = normalizeText(post.country);
     const foreignTemplates = [...approvedTemplatesByCountry.entries()]
         .filter(([templateCountry]) => templateCountry !== countryKey)
@@ -693,7 +750,7 @@ function renderArmamentInventory(parent, post, templates) {
     const categoryGroups = new Map();
     let refreshTotals = () => {};
 
-    if (!approvedTemplatesLoaded) {
+    if (!allTemplatesLoaded) {
         form.append(createElement('p', 'No se pudo cargar el catálogo de armamento aprobado.', 'wiki-empty'));
     } else if (!inventoryTemplates.length && !foreignTemplates.length) {
         form.append(createElement('p', 'No hay armamento aprobado para este país.', 'wiki-empty'));
@@ -836,7 +893,7 @@ function renderArmamentInventory(parent, post, templates) {
     const saveButton = createElement('button', 'Guardar inventario');
     saveButton.type = 'submit';
     saveButton.className = 'btn btn-primary';
-    saveButton.disabled = !approvedTemplatesLoaded || (!inventoryTemplates.length && !foreignTemplates.length);
+    saveButton.disabled = !allTemplatesLoaded || (!inventoryTemplates.length && !foreignTemplates.length);
     actions.append(saveButton);
     form.append(actions);
     const feedback = createElement('p', undefined, 'comprobante-modulos');
@@ -968,7 +1025,8 @@ function renderArmamentInventory(parent, post, templates) {
             if (error) throw error;
             if (!data) throw new Error('No se encontró la publicación para confirmar el inventario.');
             communityPosts = communityPosts.map(item => item.id === data.id ? data : item);
-            renderCommunityPosts();
+            const article = countryArticlesByName.get(normalizeText(data.country));
+            if (article) renderCommunityPostContent(data, article);
             filterCountries();
             showStatus(publicationStatus, `Se guardó el inventario de ${post.country}.`);
         } catch (error) {
@@ -986,7 +1044,7 @@ function updateWikiStatus() {
         .reduce((total, templates) => total + templates.length, 0);
     const moduleCount = [...approvedModulesByCountry.values()]
         .reduce((total, modules) => total + modules.length, 0);
-    statusMessage.textContent = `${communityPosts.length} publicaciones cargadas. ${armamentCount} plantillas aprobadas y ${moduleCount} módulos aprobados indexados.`;
+    statusMessage.textContent = `${countryNames.size} países disponibles. Los catálogos y detalles se cargan al abrir cada sección. ${armamentCount} plantillas aprobadas y ${moduleCount} módulos cargados hasta ahora.`;
 }
 
 async function getSupabaseClient() {
@@ -994,137 +1052,284 @@ async function getSupabaseClient() {
     return supabase;
 }
 
-async function loadLiveResearch() {
-    const supabase = await getSupabaseClient();
-    const countriesResult = await supabase
-        .from('investigation_countries')
-        .select('id, country');
-    if (countriesResult.error) throw countriesResult.error;
+async function fetchAllRows(makeQuery, pageSize = 1000) {
+    const rows = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await makeQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        const page = data || [];
+        rows.push(...page);
+        if (page.length < pageSize) return rows;
+    }
+}
 
-    const countries = countriesResult.data || [];
-    liveResearchByCountry.clear();
-    liveResearchLoaded = true;
-    if (!countries.length) return;
+function addCountryName(country) {
+    if (typeof country !== 'string' || !country.trim()) return;
+    const normalized = normalizeText(country);
+    if (!countryNames.has(normalized)) countryNames.set(normalized, country.trim());
+}
 
-    const statesResult = await supabase
-        .from('investigation_country_states')
-        .select('country_id, node_id, category, status')
-        .in('status', ['completed', 'in_progress'])
-        .in('country_id', countries.map(country => country.id));
-    if (statesResult.error) throw statesResult.error;
+function prepareApprovedTemplate(template) {
+    const name = getTemplateName(template);
+    if (!name) return null;
+    return {
+        id: template.id,
+        name,
+        country: template.country,
+        file_name: template.file_name,
+        content: template.content,
+        price: getTemplatePrice(template)
+    };
+}
 
-    const countryById = new Map(countries.map(country => [country.id, country]));
-    (statesResult.data || []).forEach(state => {
-        const country = countryById.get(state.country_id);
-        if (!country) return;
-        const countryKey = normalizeText(country.country.trim());
-        const items = liveResearchByCountry.get(countryKey) || [];
-        items.push({
+async function loadApprovedModulesForCountry(country) {
+    const key = normalizeText(country);
+    if (approvedModulesByCountry.has(key)) return approvedModulesByCountry.get(key);
+    if (approvedModuleRequests.has(key)) return approvedModuleRequests.get(key);
+    const request = (async () => {
+        const supabase = await getSupabaseClient();
+        const modules = await fetchAllRows(() => supabase
+            .from('custom_modules')
+            .select('vehicle, country, module_type, content')
+            .eq('status', 'approved')
+            .eq('is_current', true)
+            .ilike('country', escapeIlike(country))
+            .order('created_at', { ascending: false }));
+        approvedModulesByCountry.set(key, modules);
+        return modules;
+    })();
+    approvedModuleRequests.set(key, request);
+    try {
+        return await request;
+    } finally {
+        approvedModuleRequests.delete(key);
+    }
+}
+
+async function loadApprovedTemplatesForCountry(country) {
+    const key = normalizeText(country);
+    if (approvedTemplatesByCountry.has(key)) return approvedTemplatesByCountry.get(key);
+    if (approvedTemplateRequests.has(key)) return approvedTemplateRequests.get(key);
+    const request = (async () => {
+        const supabase = await getSupabaseClient();
+        const rows = await fetchAllRows(() => supabase
+            .from('templates')
+            .select('id, country, file_name, content')
+            .eq('status', 'approved')
+            .ilike('country', escapeIlike(country))
+            .order('created_at', { ascending: false }));
+        const templates = rows.map(prepareApprovedTemplate).filter(Boolean);
+        approvedTemplatesByCountry.set(key, templates);
+        return templates;
+    })();
+    approvedTemplateRequests.set(key, request);
+    try {
+        return await request;
+    } finally {
+        approvedTemplateRequests.delete(key);
+    }
+}
+
+async function loadAllApprovedTemplates() {
+    if (allApprovedTemplatesRequest) return allApprovedTemplatesRequest;
+    allApprovedTemplatesRequest = (async () => {
+        const supabase = await getSupabaseClient();
+        const rows = await fetchAllRows(() => supabase
+            .from('templates')
+            .select('id, country, file_name, content')
+            .eq('status', 'approved')
+            .order('created_at', { ascending: false }));
+        const templatesByCountry = new Map();
+        rows.map(prepareApprovedTemplate).filter(Boolean).forEach(template => {
+            const key = normalizeText(template.country);
+            const templates = templatesByCountry.get(key) || [];
+            if (!templates.some(item => item.id === template.id)) templates.push(template);
+            templatesByCountry.set(key, templates);
+        });
+        approvedTemplatesByCountry.clear();
+        templatesByCountry.forEach((templates, key) => approvedTemplatesByCountry.set(key, templates));
+        return rows.map(prepareApprovedTemplate).filter(Boolean);
+    })();
+    try {
+        return await allApprovedTemplatesRequest;
+    } finally {
+        allApprovedTemplatesRequest = null;
+    }
+}
+
+async function ensureResearchNames() {
+    if (researchNamesRequest) return researchNamesRequest;
+    researchNamesRequest = (async () => {
+        const names = await loadResearchNames();
+        names.forEach((name, nodeId) => researchNames.set(nodeId, name));
+    })();
+    try {
+        await researchNamesRequest;
+    } finally {
+        researchNamesRequest = null;
+    }
+}
+
+async function loadLiveResearch(country) {
+    const key = normalizeText(country);
+    if (liveResearchByCountry.has(key)) return liveResearchByCountry.get(key);
+    if (liveResearchRequests.has(key)) return liveResearchRequests.get(key);
+    const request = (async () => {
+        const supabase = await getSupabaseClient();
+        const countryRows = await fetchAllRows(() => supabase
+            .from('investigation_countries')
+            .select('id, country')
+            .ilike('country', escapeIlike(country)));
+        if (!countryRows.length) {
+            liveResearchByCountry.set(key, []);
+            return [];
+        }
+        await ensureResearchNames();
+        const states = await fetchAllRows(() => supabase
+            .from('investigation_country_states')
+            .select('country_id, node_id, category, status')
+            .in('status', ['completed', 'in_progress'])
+            .in('country_id', countryRows.map(item => item.id)));
+        const items = states.map(state => ({
             node_id: state.node_id,
             category: state.category,
             status: state.status,
             name: researchNames.get(state.node_id) || state.node_id
-        });
-        liveResearchByCountry.set(countryKey, items);
-    });
+        }));
+        liveResearchByCountry.set(key, items);
+        return items;
+    })();
+    liveResearchRequests.set(key, request);
+    try {
+        return await request;
+    } finally {
+        liveResearchRequests.delete(key);
+    }
 }
 
 async function loadCommunityPosts() {
     const supabase = await getSupabaseClient();
-    const [postsResult, modulesResult, templatesResult] = await Promise.all([
-        supabase
-            .from('country_wiki_posts')
-            .select('id, country, content, economy, weapons, approved_modules, investigations, created_at')
-            .order('created_at', { ascending: false })
-            .limit(100),
-        supabase
-            .from('custom_modules')
-            .select('vehicle, country, module_type, content')
+    const sources = await Promise.all([
+        fetchAllRows(() => supabase.from('country_wiki_posts').select('country').order('country'))
+            .then(data => ({ data }))
+            .catch(error => ({ error, label: 'publicaciones' })),
+        fetchAllRows(() => supabase.from('custom_modules')
+            .select('country')
             .eq('status', 'approved')
-            .eq('is_current', true),
-        supabase
-            .from('templates')
-            .select('id, country, file_name, content')
+            .eq('is_current', true)
+            .order('country'))
+            .then(data => ({ data }))
+            .catch(error => ({ error, label: 'módulos aprobados' })),
+        fetchAllRows(() => supabase.from('templates')
+            .select('country')
             .eq('status', 'approved')
-            .order('created_at', { ascending: false })
+            .order('country'))
+            .then(data => ({ data }))
+            .catch(error => ({ error, label: 'plantillas aprobadas' })),
+        fetchAllRows(() => supabase.from('investigation_countries').select('country').order('country'))
+            .then(data => ({ data }))
+            .catch(error => ({ error, label: 'países con investigaciones' }))
     ]);
-    if (postsResult.error) throw postsResult.error;
-
-    communityPosts = postsResult.data;
-    approvedModulesByCountry.clear();
-    approvedModulesLoaded = !modulesResult.error;
-    if (approvedModulesLoaded) {
-        (modulesResult.data || []).forEach(module => {
-            const countryKey = normalizeText(module.country.trim());
-            if (!approvedModulesByCountry.has(countryKey)) approvedModulesByCountry.set(countryKey, []);
-            approvedModulesByCountry.get(countryKey).push(module);
-        });
-    }
-    approvedTemplatesByCountry.clear();
-    approvedTemplatesLoaded = !templatesResult.error;
-    if (approvedTemplatesLoaded) {
-        (templatesResult.data || []).forEach(template => {
-            const countryKey = normalizeText(template.country.trim());
-            const templates = approvedTemplatesByCountry.get(countryKey) || [];
-            const name = getTemplateName(template);
-            if (name && !templates.some(item => item.id === template.id)) {
-                templates.push({
-                    id: template.id,
-                    name,
-                    country: template.country,
-                    file_name: template.file_name,
-                    content: template.content,
-                    price: getTemplatePrice(template)
-                });
-            }
-            approvedTemplatesByCountry.set(countryKey, templates);
-        });
-    }
+    countryNames.clear();
+    sources.forEach(source => (source.data || []).forEach(row => addCountryName(row.country)));
     renderCommunityPosts();
-    filterCountries();
-    const catalogErrors = [
-        modulesResult.error && `módulos aprobados: ${modulesResult.error.message}`,
-        templatesResult.error && `plantillas aprobadas: ${templatesResult.error.message}`
-    ].filter(Boolean);
-    if (catalogErrors.length) {
-        showStatus(statusMessage, `${communityPosts.length} publicaciones cargadas. No se pudieron cargar ${catalogErrors.join('; ')}.`, true);
-        return;
-    }
     updateWikiStatus();
+    const failures = sources
+        .filter(source => source.error)
+        .map(source => `${source.label}: ${source.error.message}`);
+    if (failures.length) {
+        showStatus(
+            statusMessage,
+            `${countryNames.size} países disponibles. No se pudieron indexar ${failures.join('; ')}.`,
+            true
+        );
+    }
 }
 
 function renderCommunityPosts() {
     countryArticles.replaceChildren();
-    communityPosts.forEach(renderCommunityPost);
-    const publishedCountries = new Set(communityPosts.map(post => normalizeText(post.country)));
-    const catalogCountries = new Set([
-        ...(approvedModulesLoaded ? approvedModulesByCountry.keys() : []),
-        ...(approvedTemplatesLoaded ? approvedTemplatesByCountry.keys() : [])
-    ]);
-    catalogCountries.forEach(countryKey => {
-        if (publishedCountries.has(countryKey)) return;
-        const modules = approvedModulesByCountry.get(countryKey) || [];
-        const templates = approvedTemplatesByCountry.get(countryKey) || [];
-        const country = modules[0]?.country || templates[0]?.country || countryKey;
-        renderApprovedCatalogCountry(country, templates, modules);
-    });
+    countryArticlesByName.clear();
+    [...countryNames.entries()]
+        .sort(([, a], [, b]) => a.localeCompare(b, 'es'))
+        .forEach(([key, country]) => {
+            const article = createElement('details', undefined, 'research-publication');
+            article.dataset.countryKey = key;
+            article.dataset.searchText = normalizeText(country);
+            const summary = createElement('summary');
+            summary.append(createElement('strong', country));
+            article.append(summary);
+            article.addEventListener('toggle', () => {
+                if (!article.open || article.dataset.loaded === 'true' || article.dataset.loading === 'true') return;
+                article.dataset.loading = 'true';
+                article.append(createElement('p', 'Cargando información del país...', 'wiki-empty'));
+                loadCountryDetails(country, article).catch(error => {
+                    article.querySelector('.wiki-empty')?.remove();
+                    article.append(createElement(
+                        'p',
+                        `No se pudo cargar la información de ${country}: ${error.message}`,
+                        'wiki-empty'
+                    ));
+                    article.dataset.loading = 'false';
+                });
+            });
+            countryArticles.append(article);
+            countryArticlesByName.set(key, article);
+        });
+    filterCountries();
 }
 
-function renderApprovedCatalogCountry(country, templates, modules) {
-    const article = createElement('details', undefined, 'research-publication');
-    article.dataset.searchText = normalizeText(`${country} ${templates.map(template => template.name).join(' ')} ${modules.map(getModuleName).join(' ')}`);
+async function loadCountryDetails(country, article) {
+    const supabase = await getSupabaseClient();
+    const { data, error } = await supabase
+        .from('country_wiki_posts')
+        .select('id, country, content, economy, weapons, approved_modules, investigations, created_at')
+        .ilike('country', escapeIlike(country))
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    if (error) throw error;
+    if (data) {
+        const previous = communityPosts.find(post => normalizeText(post.country) === normalizeText(country));
+        communityPosts = communityPosts.filter(post => normalizeText(post.country) !== normalizeText(country));
+        communityPosts.push(data);
+        renderCommunityPostContent(data, article);
+        if (previous?.id !== data.id) filterCountries();
+    } else {
+        renderApprovedCatalogCountry(country, article);
+    }
+    article.dataset.loading = 'false';
+}
 
+function renderApprovedCatalogCountry(country, article) {
+    article.replaceChildren();
+    article.dataset.loaded = 'true';
     const summary = createElement('summary');
     summary.append(createElement('strong', country));
-    summary.append(document.createTextNode(' · Catálogo aprobado'));
+    summary.append(document.createTextNode(' · Datos disponibles'));
     article.append(summary);
 
     const content = createElement('div', undefined, 'research-publication-content');
-    const catalog = createElement('div', undefined, 'wiki-catalog-grid');
-    renderArmamentCatalog(catalog, templates);
-    renderSnapshotList(catalog, 'Módulos aprobados', groupModulesByName(modules), formatGroupedModule);
-    content.append(catalog);
-    renderLiveResearch(content, country);
+    createLazySection(content, 'Armamento aprobado', async container => {
+        const templates = await loadApprovedTemplatesForCountry(country);
+        renderArmamentCatalog(container, templates, [], false);
+        updateCountrySearch(article, country);
+    });
+    createLazySection(content, 'Módulos aprobados', async container => {
+        const modules = await loadApprovedModulesForCountry(country);
+        renderSnapshotList(
+            container,
+            'Módulos aprobados',
+            groupModulesByName(modules),
+            formatGroupedModule,
+            false
+        );
+        updateCountrySearch(article, country);
+    });
+    createLazySection(content, 'Investigaciones en curso e investigadas', async container => {
+        const items = await loadLiveResearch(country);
+        renderLiveResearch(container, country, items, false);
+        updateCountrySearch(article, country);
+    });
 
     const createButton = createElement('button', 'Crear publicación');
     createButton.type = 'button';
@@ -1137,7 +1342,7 @@ function renderApprovedCatalogCountry(country, templates, modules) {
     });
     content.append(createButton, form);
     article.append(content);
-    countryArticles.append(article);
+    article.dataset.searchText = normalizeText(country);
 }
 
 function createCountryPublicationForm(country) {
@@ -1206,6 +1411,7 @@ function createCountryPublicationForm(country) {
                 .single();
             if (error) throw error;
 
+            addCountryName(data.country);
             communityPosts.unshift(data);
             renderCommunityPosts();
             filterCountries();
@@ -1366,6 +1572,7 @@ publicationForm.addEventListener('submit', async event => {
             ...snapshot.approved_modules
         ]);
         approvedTemplatesByCountry.set(normalizeText(country), snapshot.weapons.map(name => ({ name, country })));
+        addCountryName(country);
         communityPosts.unshift(data);
         publicationForm.reset();
         renderCommunityPosts();
@@ -1381,29 +1588,7 @@ publicationForm.addEventListener('submit', async event => {
 
 searchInput.addEventListener('input', filterCountries);
 
-loadResearchNames().then(names => {
-    names.forEach((name, nodeId) => researchNames.set(nodeId, name));
-}).catch(error => {
-    console.error('No se pudieron cargar los nombres de investigaciones:', error);
-    return error;
-}).then(researchError => {
-    const liveResearch = loadLiveResearch().catch(error => {
-        console.error('No se pudieron cargar las investigaciones en vivo:', error);
-        liveResearchLoaded = false;
-        liveResearchByCountry.clear();
-        return `investigaciones en vivo: ${error.message}`;
-    });
-    return liveResearch
-        .then(liveError => loadCommunityPosts().then(() => ({ researchError, liveError })));
-}).then(({ researchError, liveError }) => {
-    const warnings = [
-        researchError && `los nombres de investigación (${researchError.message})`,
-        liveError
-    ].filter(Boolean);
-    if (warnings.length) {
-        showStatus(statusMessage, `Publicaciones cargadas. No se pudieron mostrar ${warnings.join(' ni ')}.`, true);
-    }
-}).catch(error => {
+loadCommunityPosts().catch(error => {
     showStatus(statusMessage, `No se pudieron cargar las publicaciones: ${error.message}`, true);
     console.error('Error al cargar las publicaciones de la wiki:', error);
 });
