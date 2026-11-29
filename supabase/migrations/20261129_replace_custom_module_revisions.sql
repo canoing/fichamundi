@@ -117,5 +117,7 @@ create policy "Anyone can submit custom modules for review"
         )
     );
 
+grant select, insert on public.custom_modules to anon, authenticated;
+
 revoke all on function public.review_custom_module(uuid, text, jsonb, numeric, text, text) from public;
 grant execute on function public.review_custom_module(uuid, text, jsonb, numeric, text, text) to anon, authenticated;
