@@ -142,6 +142,48 @@
     margin-top: 16px;
 }
 
+.pagina-comparador .comparador-ranking {
+    margin-top: 16px;
+    padding: clamp(14px, 3vw, 24px);
+}
+
+.pagina-comparador .comparador-tabla-contenedor {
+    margin-top: 12px;
+    overflow-x: auto;
+}
+
+.pagina-comparador .comparador-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+}
+
+.pagina-comparador .comparador-tabla th,
+.pagina-comparador .comparador-tabla td {
+    padding: 10px 12px;
+    border: 1px solid #dce4ea;
+    text-align: center;
+}
+
+.pagina-comparador .comparador-tabla th {
+    background: #edf4f8;
+    color: #1a3a52;
+}
+
+.pagina-comparador .comparador-tabla th:nth-child(2),
+.pagina-comparador .comparador-tabla td:nth-child(2) {
+    text-align: left;
+}
+
+.pagina-comparador .comparador-tabla tbody tr:nth-child(even) {
+    background: #f5f9fc;
+}
+
+.pagina-comparador .comparador-tabla-vacia {
+    color: #657789;
+    text-align: center !important;
+}
+
 .pagina-comparador .comparador-enfrentamiento {
     margin: 10px 0;
     font-weight: 700;
@@ -220,6 +262,34 @@ html[data-theme="prinz"] .pagina-comparador .comparador-muted,
 html[data-theme="prinz"] .pagina-comparador .comparador-nota,
 html[data-theme="prinz"] .pagina-comparador .comparador-tipo {
     color: #afbdca;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-ranking,
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla {
+    color: #e6eef7;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-ranking {
+    border-color: #35485c;
+    background: linear-gradient(145deg, #121b26, #10151c);
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla {
+    background: #151e28;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla th,
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla td {
+    border-color: #3a4c5f;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla th {
+    background: #1b2632;
+    color: #c5e2ff;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla tbody tr:nth-child(even) {
+    background: #1b2632;
 }
 
 @media (max-width: 760px) {

@@ -3,6 +3,8 @@ import { supabase } from './supabase.js';
 const statusElement = document.getElementById('comparador-estado');
 const armiesContainer = document.getElementById('comparador-ejercitos');
 const resultContainer = document.getElementById('comparador-resultado');
+const economicStatusElement = document.getElementById('top-economico-estado');
+const economicTableBody = document.getElementById('top-economico-tabla');
 const categoryDefinitions = [
     { id: 'naval', label: 'Barcos' },
     { id: 'aircraft', label: 'Aviones' },
@@ -567,6 +569,117 @@ function render() {
     renderBattleResults();
 }
 
+function normalizeCountryName(country) {
+    return String(country || '').trim();
+}
+
+function setEconomicStatus(message, isError = false) {
+    economicStatusElement.textContent = message;
+    economicStatusElement.setAttribute('role', isError ? 'alert' : 'status');
+}
+
+function renderEconomicRanking(rows) {
+    economicTableBody.replaceChildren();
+    if (!rows.length) {
+        const emptyRow = document.createElement('tr');
+        const emptyCell = createElement('td', 'No hay datos aprobados.', 'comparador-tabla-vacia');
+        emptyCell.colSpan = 5;
+        emptyRow.append(emptyCell);
+        economicTableBody.append(emptyRow);
+        return;
+    }
+
+    rows.forEach((row, index) => {
+        const tableRow = document.createElement('tr');
+        tableRow.append(
+            createElement('td', index + 1),
+            createElement('td', row.country),
+            createElement('td', row.templates),
+            createElement('td', row.modules),
+            createElement('td', row.templates + row.modules)
+        );
+        economicTableBody.append(tableRow);
+    });
+}
+
+async function fetchAllRows(createQuery) {
+    const rows = [];
+    const pageSize = 500;
+    let offset = 0;
+    while (true) {
+        const { data, error } = await createQuery().range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) return rows;
+        offset += pageSize;
+    }
+}
+
+function countEconomicData(templateRows, moduleRows) {
+    const totalsByKey = new Map();
+
+    const addCount = (country, type) => {
+        const name = normalizeCountryName(country);
+        if (!name) return;
+        const key = name.toLocaleLowerCase('es');
+        const totals = totalsByKey.get(key) || { country: name, templates: 0, modules: 0 };
+        totals[type] += 1;
+        totalsByKey.set(key, totals);
+    };
+
+    templateRows.forEach(template => {
+        const content = template.content || {};
+        if (content.formato === 'viejo_valky' && content.destino === 'modulo') {
+            addCount(template.country, 'modules');
+        } else {
+            addCount(template.country, 'templates');
+        }
+    });
+    moduleRows.forEach(module => addCount(module.country, 'modules'));
+
+    return [...totalsByKey.values()].sort((left, right) => {
+        const leftTotal = left.templates + left.modules;
+        const rightTotal = right.templates + right.modules;
+        if (rightTotal !== leftTotal) return rightTotal - leftTotal;
+        if (right.modules !== left.modules) return right.modules - left.modules;
+        if (right.templates !== left.templates) return right.templates - left.templates;
+        return left.country.localeCompare(right.country, 'es');
+    });
+}
+
+async function loadEconomicRanking() {
+    try {
+        const [templateRows, moduleRows] = await Promise.all([
+            fetchAllRows(() => supabase
+                .from('templates')
+                .select('country, content')
+                .eq('status', 'approved')
+                .order('country', { ascending: true })
+                .order('id', { ascending: true })),
+            fetchAllRows(() => supabase
+                .from('custom_modules')
+                .select('country')
+                .eq('status', 'approved')
+                .eq('is_current', true)
+                .order('country', { ascending: true })
+                .order('id', { ascending: true }))
+        ]);
+        const ranking = countEconomicData(templateRows, moduleRows);
+        renderEconomicRanking(ranking);
+        setEconomicStatus(ranking.length
+            ? `Ranking actualizado: ${ranking.length} país${ranking.length === 1 ? '' : 'es'} con contenido aprobado.`
+            : 'No hay contenido económico aprobado.');
+    } catch (error) {
+        economicTableBody.replaceChildren();
+        const emptyRow = document.createElement('tr');
+        const emptyCell = createElement('td', 'No se pudo cargar el ranking.', 'comparador-tabla-vacia');
+        emptyCell.colSpan = 5;
+        emptyRow.append(emptyCell);
+        economicTableBody.append(emptyRow);
+        setEconomicStatus(`No se pudo cargar el ranking económico: ${error.message}`, true);
+    }
+}
+
 function addTemplate(template) {
     const category = getTemplateCategory(template);
     if (!category) return;
@@ -603,3 +716,4 @@ async function loadApprovedTemplates() {
 
 render();
 loadApprovedTemplates();
+loadEconomicRanking();

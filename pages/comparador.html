@@ -39,6 +39,31 @@
                 <div id="comparador-ejercitos" class="comparador-ejercitos"></div>
                 <section id="comparador-resultado" class="comparador-resultado" aria-live="polite" hidden></section>
             </section>
+
+            <section class="seccion comparador-ranking" aria-labelledby="top-economico-titulo">
+                <h2 id="top-economico-titulo">Top económico real</h2>
+                <p id="top-economico-estado" class="comparador-muted" role="status" aria-live="polite">
+                    Cargando ranking económico...
+                </p>
+                <div class="comparador-tabla-contenedor">
+                    <table class="comparador-tabla">
+                        <thead>
+                            <tr>
+                                <th scope="col">Posición</th>
+                                <th scope="col">País</th>
+                                <th scope="col">Plantillas</th>
+                                <th scope="col">Módulos</th>
+                                <th scope="col">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="top-economico-tabla">
+                            <tr>
+                                <td colspan="5" class="comparador-tabla-vacia">Cargando datos...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         </main>
     </div>
     <script type="module" src="../js/comparar-plantillas.js"></script>
