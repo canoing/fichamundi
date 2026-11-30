@@ -184,6 +184,31 @@
     text-align: center !important;
 }
 
+.pagina-comparador .comparador-tablas-categorias {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.pagina-comparador .comparador-tabla-categoria {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #dce4ea;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.pagina-comparador .comparador-tabla-categoria h3 {
+    margin: 0 0 8px;
+    color: #1a3a52;
+}
+
+.pagina-comparador .comparador-tabla-categoria .comparador-tabla {
+    min-width: 440px;
+    font-size: 0.9em;
+}
+
 .pagina-comparador .comparador-enfrentamiento {
     margin: 10px 0;
     font-weight: 700;
@@ -278,6 +303,15 @@ html[data-theme="prinz"] .pagina-comparador .comparador-tabla {
     background: #151e28;
 }
 
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla-categoria {
+    border-color: #35485c;
+    background: #151e28;
+}
+
+html[data-theme="prinz"] .pagina-comparador .comparador-tabla-categoria h3 {
+    color: #c5e2ff;
+}
+
 html[data-theme="prinz"] .pagina-comparador .comparador-tabla th,
 html[data-theme="prinz"] .pagina-comparador .comparador-tabla td {
     border-color: #3a4c5f;
@@ -294,6 +328,10 @@ html[data-theme="prinz"] .pagina-comparador .comparador-tabla tbody tr:nth-child
 
 @media (max-width: 760px) {
     .pagina-comparador .comparador-ejercitos {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pagina-comparador .comparador-tablas-categorias {
         grid-template-columns: minmax(0, 1fr);
     }
 }

@@ -5,6 +5,13 @@ const armiesContainer = document.getElementById('comparador-ejercitos');
 const resultContainer = document.getElementById('comparador-resultado');
 const economicStatusElement = document.getElementById('top-economico-estado');
 const economicTableBody = document.getElementById('top-economico-tabla');
+const economicCategoryTables = document.getElementById('top-economico-categorias');
+const economicCategories = [
+    { id: 'naval', label: 'Barcos' },
+    { id: 'infantry', label: 'Divisiones' },
+    { id: 'aircraft', label: 'Aviones' },
+    { id: 'tank', label: 'Tanques' }
+];
 const categoryDefinitions = [
     { id: 'naval', label: 'Barcos' },
     { id: 'aircraft', label: 'Aviones' },
@@ -578,14 +585,14 @@ function setEconomicStatus(message, isError = false) {
     economicStatusElement.setAttribute('role', isError ? 'alert' : 'status');
 }
 
-function renderEconomicRanking(rows) {
-    economicTableBody.replaceChildren();
+function renderEconomicTable(tableBody, rows) {
+    tableBody.replaceChildren();
     if (!rows.length) {
         const emptyRow = document.createElement('tr');
         const emptyCell = createElement('td', 'No hay datos aprobados.', 'comparador-tabla-vacia');
         emptyCell.colSpan = 5;
         emptyRow.append(emptyCell);
-        economicTableBody.append(emptyRow);
+        tableBody.append(emptyRow);
         return;
     }
 
@@ -598,7 +605,38 @@ function renderEconomicRanking(rows) {
             createElement('td', row.modules),
             createElement('td', row.templates + row.modules)
         );
-        economicTableBody.append(tableRow);
+        tableBody.append(tableRow);
+    });
+}
+
+function createEconomicTable(category) {
+    const section = createElement('section', undefined, 'comparador-tabla-categoria');
+    section.setAttribute('aria-labelledby', `top-economico-${category.id}-titulo`);
+    const title = createElement('h3', category.label);
+    title.id = `top-economico-${category.id}-titulo`;
+    const wrapper = createElement('div', undefined, 'comparador-tabla-contenedor');
+    const table = createElement('table', undefined, 'comparador-tabla');
+    const head = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    ['Posición', 'País', 'Plantillas', 'Módulos', 'Total'].forEach(label => {
+        const header = createElement('th', label);
+        header.scope = 'col';
+        headerRow.append(header);
+    });
+    head.append(headerRow);
+    const body = document.createElement('tbody');
+    table.append(head, body);
+    wrapper.append(table);
+    section.append(title, wrapper);
+    return { section, body };
+}
+
+function renderEconomicCategoryRankings(rankingsByCategory) {
+    economicCategoryTables.replaceChildren();
+    economicCategories.forEach(category => {
+        const { section, body } = createEconomicTable(category);
+        renderEconomicTable(body, rankingsByCategory.get(category.id) || []);
+        economicCategoryTables.append(section);
     });
 }
 
@@ -617,14 +655,22 @@ async function fetchAllRows(createQuery) {
 
 function countEconomicData(templateRows, moduleRows) {
     const totalsByKey = new Map();
+    const categoryTotals = new Map(economicCategories.map(category => [category.id, new Map()]));
 
-    const addCount = (country, type) => {
+    const addCount = (country, type, categoryId = null) => {
         const name = normalizeCountryName(country);
         if (!name) return;
         const key = name.toLocaleLowerCase('es');
         const totals = totalsByKey.get(key) || { country: name, templates: 0, modules: 0 };
         totals[type] += 1;
         totalsByKey.set(key, totals);
+
+        if (categoryId && categoryTotals.has(categoryId)) {
+            const categoryRows = categoryTotals.get(categoryId);
+            const categoryCountry = categoryRows.get(key) || { country: name, templates: 0, modules: 0 };
+            categoryCountry[type] += 1;
+            categoryRows.set(key, categoryCountry);
+        }
     };
 
     templateRows.forEach(template => {
@@ -632,12 +678,13 @@ function countEconomicData(templateRows, moduleRows) {
         if (content.formato === 'viejo_valky' && content.destino === 'modulo') {
             addCount(template.country, 'modules');
         } else {
-            addCount(template.country, 'templates');
+            const templateCategory = getEconomicTemplateCategory(template);
+            addCount(template.country, 'templates', templateCategory);
         }
     });
-    moduleRows.forEach(module => addCount(module.country, 'modules'));
+    moduleRows.forEach(module => addCount(module.country, 'modules', module.vehicle));
 
-    return [...totalsByKey.values()].sort((left, right) => {
+    const sortRanking = rows => rows.sort((left, right) => {
         const leftTotal = left.templates + left.modules;
         const rightTotal = right.templates + right.modules;
         if (rightTotal !== leftTotal) return rightTotal - leftTotal;
@@ -645,6 +692,24 @@ function countEconomicData(templateRows, moduleRows) {
         if (right.templates !== left.templates) return right.templates - left.templates;
         return left.country.localeCompare(right.country, 'es');
     });
+    return {
+        overall: sortRanking([...totalsByKey.values()]),
+        byCategory: new Map([...categoryTotals].map(([category, countries]) => [
+            category,
+            sortRanking([...countries.values()])
+        ]))
+    };
+}
+
+function getEconomicTemplateCategory(template) {
+    const fileName = String(template.file_name || '').toLocaleLowerCase('es');
+    const content = template.content || {};
+    const selected = content.modulos_seleccionados || content.componentes_seleccionados || {};
+    if (fileName.startsWith('buque-') || selected.casco) return 'naval';
+    if (fileName.startsWith('division-') || content.ficha_unidad) return 'infantry';
+    if (fileName.startsWith('avion-') || selected.fuselaje || selected.motores) return 'aircraft';
+    if (fileName.startsWith('tanque-') || selected.chasis || selected.traccion) return 'tank';
+    return null;
 }
 
 async function loadEconomicRanking() {
@@ -658,24 +723,21 @@ async function loadEconomicRanking() {
                 .order('id', { ascending: true })),
             fetchAllRows(() => supabase
                 .from('custom_modules')
-                .select('country')
+                .select('country, vehicle')
                 .eq('status', 'approved')
                 .eq('is_current', true)
                 .order('country', { ascending: true })
                 .order('id', { ascending: true }))
         ]);
-        const ranking = countEconomicData(templateRows, moduleRows);
-        renderEconomicRanking(ranking);
-        setEconomicStatus(ranking.length
-            ? `Ranking actualizado: ${ranking.length} país${ranking.length === 1 ? '' : 'es'} con contenido aprobado.`
+        const rankings = countEconomicData(templateRows, moduleRows);
+        renderEconomicTable(economicTableBody, rankings.overall);
+        renderEconomicCategoryRankings(rankings.byCategory);
+        setEconomicStatus(rankings.overall.length
+            ? `Ranking actualizado: ${rankings.overall.length} país${rankings.overall.length === 1 ? '' : 'es'} con contenido aprobado.`
             : 'No hay contenido económico aprobado.');
     } catch (error) {
-        economicTableBody.replaceChildren();
-        const emptyRow = document.createElement('tr');
-        const emptyCell = createElement('td', 'No se pudo cargar el ranking.', 'comparador-tabla-vacia');
-        emptyCell.colSpan = 5;
-        emptyRow.append(emptyCell);
-        economicTableBody.append(emptyRow);
+        renderEconomicTable(economicTableBody, []);
+        renderEconomicCategoryRankings(new Map());
         setEconomicStatus(`No se pudo cargar el ranking económico: ${error.message}`, true);
     }
 }
