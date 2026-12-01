@@ -33,6 +33,13 @@ const armaConBuffs = extraerArmasDivision({
 assert.equal(armaConBuffs.ataque, 4);
 assert.equal(armaConBuffs.defensa, 2);
 
+const armaAntitanque = extraerArmasDivision({
+  tipo_ficha: 'Arma antitanque',
+  nombre: 'Cañón AT',
+  penetracion: 35
+})[0];
+assert.equal(armaAntitanque.penetracion, 35);
+
 const regimientos = [
   { tipo_regimiento: 'infanteria', arma_equipada: arma },
   { tipo_regimiento: 'motorizada', arma_equipada: null }

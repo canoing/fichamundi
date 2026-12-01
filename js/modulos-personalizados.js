@@ -473,13 +473,14 @@ async function loadBuiltInSources() {
     recordSources('infantry', 'weapon', infantryWeapons);
     fieldDefinitions.set(keyFor('infantry', 'weapon'), [
         { key: 'nombre', type: 'text', label: 'Nombre', defaultValue: '', required: true },
-        { key: 'tipo', type: 'text', label: 'Tipo de unidad', defaultValue: '', required: true },
+        { key: 'tipo', type: 'text', label: 'Tipo de arma', defaultValue: '', required: true },
         { key: 'hp_a_regimiento', type: 'number', label: 'HP por regimiento', defaultValue: 0, required: true },
         { key: 'ataque', type: 'number', label: 'Ataque', defaultValue: 0, required: true },
         { key: 'defensa', type: 'number', label: 'Defensa', defaultValue: 0, required: true },
         { key: 'nivel_tech_tree', type: 'number', label: 'Nivel tecnológico', defaultValue: 0, required: true },
         { key: 'mov_propio', type: 'number', label: 'Movimiento propio', defaultValue: 0, required: true },
-        { key: 'sup_costo', type: 'number', label: 'Costo de suministros', defaultValue: 0, required: true }
+        { key: 'sup_costo', type: 'number', label: 'Costo de suministros', defaultValue: 0, required: true },
+        { key: 'penetracion', type: 'number', label: 'Penetración (opcional)', defaultValue: '', required: false, helpText: 'Deja este campo vacío si el arma no tiene penetración antitanque.' }
     ]);
     sources.set(keyFor('infantry', 'weapon'), infantryWeapons.map(weapon => ({
         label: weapon.nombre,

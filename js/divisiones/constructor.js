@@ -78,7 +78,8 @@ function extraerArmasDivision(datos) {
             nivel_tech_tree: numeroSeguro(entrada.nivel_tech_tree ?? entrada.nivel_tech ?? estadisticas.nivel_tech_tree),
             mov_propio: numeroSeguro(entrada.mov_propio ?? entrada.mov_arma),
             sup_costo: numeroSeguro(entrada.sup_costo ?? entrada.sup_arma),
-            precio: numeroSeguro(entrada.precio ?? entrada.price ?? entrada.coste ?? entrada.costo)
+            precio: numeroSeguro(entrada.precio ?? entrada.price ?? entrada.coste ?? entrada.costo),
+            penetracion: numeroSeguro(entrada.penetracion ?? entrada.penetracion_arma)
         });
     };
 
@@ -472,8 +473,11 @@ function renderizarApoyos() {
             extra = `<div class="campo"><label for="arma-antitanque-${indice}">Arma antitanque asignada</label>
                 <select id="arma-antitanque-${indice}" data-apoyo="${indice}" data-campo="arma_antitanque">
                     <option value="">Sin arma asignada</option>
-                    ${armasDivision.map(arma => `<option value="${escaparHtml(arma.id_arma)}" ${apoyo.arma_antitanque?.id_arma === arma.id_arma ? 'selected' : ''}>${escaparHtml(arma.nombre)}${arma.pais_modulo ? ` · ${escaparHtml(arma.pais_modulo)}` : ''} · ATK ${numeroSeguro(arma.ataque)}</option>`).join('')}
+                    ${armasDivision.map(arma => `<option value="${escaparHtml(arma.id_arma)}" ${apoyo.arma_antitanque?.id_arma === arma.id_arma ? 'selected' : ''}>${escaparHtml(arma.nombre)}${arma.pais_modulo ? ` · ${escaparHtml(arma.pais_modulo)}` : ''} · ATK ${numeroSeguro(arma.ataque)}${numeroSeguro(arma.penetracion) ? ` · PEN ${numeroSeguro(arma.penetracion)}` : ''}</option>`).join('')}
                 </select>
+                <small id="penetracion-antitanque-${indice}">${apoyo.arma_antitanque?.penetracion
+                    ? `Penetración: ${numeroSeguro(apoyo.arma_antitanque.penetracion)}`
+                    : 'Sin penetración registrada'}</small>
             </div>`;
         }
         return `<article class="opcion-modulo">
@@ -643,6 +647,12 @@ function inicializarEventos() {
         }
         if (control.dataset.campo === 'arma_antitanque') {
             apoyo.arma_antitanque = armasDivision.find(arma => arma.id_arma === control.value) || null;
+            const detalle = document.getElementById(`penetracion-antitanque-${control.dataset.apoyo}`);
+            if (detalle) {
+                detalle.textContent = apoyo.arma_antitanque?.penetracion
+                    ? `Penetración: ${numeroSeguro(apoyo.arma_antitanque.penetracion)}`
+                    : 'Sin penetración registrada';
+            }
             actualizarEstadisticas();
             return;
         }
@@ -725,7 +735,7 @@ if (typeof window !== 'undefined') {
     };
 
     window.establecerArmasDivisionAprobadas = (modules) => {
-        const fields = ['nombre', 'tipo', 'hp_a_regimiento', 'ataque', 'defensa', 'nivel_tech_tree', 'mov_propio', 'sup_costo'];
+        const fields = ['nombre', 'tipo', 'hp_a_regimiento', 'ataque', 'defensa', 'nivel_tech_tree', 'mov_propio', 'sup_costo', 'penetracion'];
         armasPersonalizadasAprobadas = modules
             .filter(module => module?.content && typeof module.content === 'object' && !Array.isArray(module.content))
             .map(module => {
