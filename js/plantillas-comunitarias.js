@@ -342,29 +342,63 @@ function createDivisionLists(unidad, country) {
         const section = createElement('section', undefined, 'seccion');
         section.append(createElement('h4', title));
         const list = createElement('ul');
+        const groups = new Map();
         entries.forEach((entry, index) => {
+            const weapon = key === 'regimientos_principales'
+                ? entry.arma_equipada
+                : entry.arma_o_equipo_asignado;
+            const vehicle = entry.vehiculo;
+            const type = entry.tipo_regimiento || entry.tipo_apoyo || `${title.slice(0, -1)} ${index + 1}`;
+            const weaponKey = weapon
+                ? weapon.id_arma || weapon.id || [
+                    weapon.nombre || weapon.nombre_del_arma,
+                    weapon.nivel_tech_tree,
+                    weapon.ataque,
+                    weapon.defensa
+                ].join('|')
+                : '';
+            const vehicleKey = vehicle?.plantilla_id || vehicle?.nombre || '';
+            const identity = key === 'regimientos_principales'
+                ? weaponKey || vehicleKey
+                    ? JSON.stringify([weaponKey, vehicleKey])
+                    : JSON.stringify([type])
+                : JSON.stringify([type, weaponKey]);
+            if (!groups.has(identity)) groups.set(identity, []);
+            groups.get(identity).push({ entry, index, type, weapon, vehicle });
+        });
+
+        groups.forEach(group => {
+            const { entry, type, weapon } = group[0];
             const item = createElement('li', undefined, 'modulo-item-compacto');
-            const name = entry.tipo_regimiento || entry.tipo_apoyo || `${title.slice(0, -1)} ${index + 1}`;
-            item.append(createElement('span', name));
+            const titleText = key === 'regimientos_principales' && weapon
+                ? weapon.nombre || weapon.nombre_del_arma || 'Arma'
+                : type;
+            item.append(createElement('span', `${titleText}${group.length > 1 ? ` x${group.length}` : ''}`));
             const details = [];
-            if (entry.slot !== undefined) details.push(`Slot ${entry.slot}`);
-            const weapon = entry.arma_equipada;
+            const types = new Map();
+            group.forEach(({ type: groupType }) => types.set(groupType, (types.get(groupType) || 0) + 1));
+            if (key === 'regimientos_principales') {
+                details.push(`Regimientos: ${[...types].map(([name, count]) => `${name}${count > 1 ? ` x${count}` : ''}`).join(', ')}`);
+            } else {
+                const slots = group.map(({ entry: groupEntry, index }) => groupEntry.slot || index + 1);
+                details.push(`Slots ${slots.join(', ')}`);
+            }
             if (weapon) {
                 const weaponOrigin = getModuleOriginLabel(weapon, country);
-                details.push([
-                    `${weapon.nombre || weapon.nombre_del_arma || 'Arma'} · ATK ${weapon.ataque ?? 0}`,
-                    weaponOrigin
-                ].filter(Boolean).join(' · '));
+                if (key !== 'regimientos_principales') {
+                    details.push(`${weapon.nombre || weapon.nombre_del_arma || 'Arma'}${group.length > 1 ? ` x${group.length}` : ''}`);
+                }
+                if (weapon.ataque !== undefined) details.push(`ATK ${weapon.ataque}`);
+                if (weaponOrigin) details.push(weaponOrigin);
             }
-            const vehicle = entry.vehiculo;
+            const vehicle = group[0].vehicle;
             if (vehicle) {
                 const vehicleOrigin = getModuleOriginLabel(vehicle, country);
                 details.push([
-                    vehicle.nombre || 'Vehículo',
+                    `${vehicle.nombre || 'Vehículo'}${group.length > 1 ? ` x${group.length}` : ''}`,
                     vehicleOrigin
                 ].filter(Boolean).join(' · '));
             }
-            if (entry.hp_bonus_tecnologico !== undefined) details.push(`HP tecnológico ${entry.hp_bonus_tecnologico}`);
             item.append(createElement('small', details.join(' · ')));
             list.append(item);
         });
@@ -372,6 +406,94 @@ function createDivisionLists(unidad, country) {
         sections.push(section);
     });
     return sections;
+}
+
+function createDivisionNST(content, unidad) {
+    const storedNST = content?.NST || {};
+    const regimientos = unidad?.regimientos_principales || [];
+    const apoyos = unidad?.batallones_apoyo || [];
+    const armas = Array.isArray(storedNST.armas)
+        ? storedNST.armas
+        : regimientos.flatMap((regimiento, index) => {
+            const arma = regimiento.arma_equipada;
+            const nivel = Number(
+                arma?.nivel_tech_tree
+                ?? arma?.nivel_tech
+                ?? arma?.seccion_2_estadisticas_primarias?.nivel_tech_tree
+            );
+            if (!Number.isFinite(nivel) || nivel <= 0) return [];
+            return [{
+                arma: arma.nombre || arma.nombre_del_arma || 'Arma de infantería',
+                nivel_tecnologico: nivel,
+                companias_afectadas: [`Regimiento ${regimiento.slot || index + 1} (${regimiento.tipo_regimiento || 'Infantería'})`]
+            }];
+        });
+    const nivelesApoyos = Array.isArray(storedNST.apoyos)
+        ? storedNST.apoyos
+        : apoyos.flatMap((apoyo, index) => {
+            const nivel = Number(apoyo.nivel_tecnologico);
+            if (!Number.isFinite(nivel) || nivel <= 0) return [];
+            const compania = apoyo.tipo_apoyo || `Apoyo ${index + 1}`;
+            const tecnologia = /hospital|medicina/i.test(compania)
+                ? 'Medicina moderna'
+                : 'Ingeniería';
+            return [{
+                compania_afectada: `Apoyo ${apoyo.slot || index + 1} (${compania})`,
+                tecnologia,
+                nivel_tecnologico: nivel
+            }];
+        });
+
+    const armasAgrupadas = new Map();
+    armas.forEach(entry => {
+        const key = JSON.stringify([entry.arma, entry.nivel_tecnologico]);
+        if (!armasAgrupadas.has(key)) {
+            armasAgrupadas.set(key, {
+                ...entry,
+                companias_afectadas: [...(entry.companias_afectadas || [])]
+            });
+        } else {
+            armasAgrupadas.get(key).companias_afectadas.push(...(entry.companias_afectadas || []));
+        }
+    });
+
+    const apoyosAgrupados = new Map();
+    nivelesApoyos.forEach(entry => {
+        const tipoCompania = entry.compania_afectada?.match(/\((.+)\)$/)?.[1] || entry.compania_afectada;
+        const key = JSON.stringify([entry.tecnologia, entry.nivel_tecnologico, tipoCompania]);
+        if (!apoyosAgrupados.has(key)) {
+            apoyosAgrupados.set(key, {
+                ...entry,
+                companias_afectadas: entry.compania_afectada ? [entry.compania_afectada] : []
+            });
+        } else if (entry.compania_afectada) {
+            apoyosAgrupados.get(key).companias_afectadas.push(entry.compania_afectada);
+        }
+    });
+
+    if (!armasAgrupadas.size && !apoyosAgrupados.size) return null;
+    const section = createElement('section', undefined, 'seccion');
+    section.append(createElement('h4', 'NST · Nivel Superior Tecnológico'));
+    const list = createElement('ul');
+    armasAgrupadas.forEach(entry => {
+        const item = createElement('li', undefined, 'modulo-item-compacto');
+        const cantidad = entry.companias_afectadas.length;
+        item.append(createElement('span', `${entry.arma || 'Arma de infantería'}${cantidad > 1 ? ` x${cantidad}` : ''} · Nivel ${entry.nivel_tecnologico}`));
+        if (Array.isArray(entry.companias_afectadas) && entry.companias_afectadas.length) {
+            item.append(createElement('small', `Compañías afectadas: ${entry.companias_afectadas.join(', ')}`));
+        }
+        list.append(item);
+    });
+    apoyosAgrupados.forEach(entry => {
+        const item = createElement('li', undefined, 'modulo-item-compacto');
+        item.append(createElement('span', `${entry.tecnologia || 'Tecnología'}${entry.companias_afectadas.length > 1 ? ` x${entry.companias_afectadas.length}` : ''} · Nivel ${entry.nivel_tecnologico}`));
+        if (entry.companias_afectadas.length) {
+            item.append(createElement('small', `Compañías afectadas: ${entry.companias_afectadas.join(', ')}`));
+        }
+        list.append(item);
+    });
+    section.append(list);
+    return section;
 }
 
 function createTemplatePreview(content, country) {
@@ -439,6 +561,8 @@ function createTemplatePreview(content, country) {
 
     if (division) {
         createDivisionLists(division, country).forEach(section => preview.append(section));
+        const nstSection = createDivisionNST(content, division);
+        if (nstSection) preview.append(nstSection);
         const abilities = stats?.habilidades_especiales;
         if (Array.isArray(abilities) && abilities.length) {
             const section = createElement('section', undefined, 'seccion');

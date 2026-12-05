@@ -3,9 +3,9 @@ const catalogo = require('../../data/referencias/divi/unida.json');
 global.window = {};
 const {
   calcularEstadisticasDivision,
-  calcularBonusTecnologico,
   calcularReduccionLogistica,
   crearFichaDivision,
+  calcularNSTDivision,
   extraerArmasDivision,
   MAX_APOYOS_DIVISION
 } = require('../divisiones/constructor.js');
@@ -72,6 +72,23 @@ const ficha = crearFichaDivision(
 assert.equal(ficha.ficha_unidad.regimientos_principales.length, 2);
 assert.equal(ficha.ficha_unidad.batallones_apoyo.length, 2);
 assert.equal(ficha.estadisticas_acumuladas.MOV, 3);
+assert.equal(ficha.NST.niveles_no_sumados, true);
+assert.equal(ficha.NST.nivel_mas_alto, 3);
+assert.equal(ficha.NST.armas.length, 1);
+assert.equal(ficha.NST.armas[0].nivel_tecnologico, 3);
+assert(ficha.NST.armas[0].companias_afectadas.includes('Regimiento 1 (Infantería)'));
+const NSTApoyos = calcularNSTDivision(
+  [{ tipo_regimiento: 'infanteria' }],
+  catalogo,
+  [
+    { tipo_apoyo: 'hospital_campana', nivel_medicina_manual: 3 },
+    { tipo_apoyo: 'mantenimiento', nivel_ingenieria_manual: 2 }
+  ]
+);
+assert.equal(NSTApoyos.nivel_mas_alto, 3);
+assert.equal(NSTApoyos.apoyos.length, 2);
+assert(NSTApoyos.apoyos.some(entrada => entrada.tecnologia === 'Medicina moderna' && entrada.nivel_tecnologico === 3));
+assert(NSTApoyos.apoyos.some(entrada => entrada.tecnologia === 'Ingeniería' && entrada.nivel_tecnologico === 2));
 
 const armaConPrecio = { ...arma, precio: 2.5 };
 const estadisticasConPrecio = calcularEstadisticasDivision([
@@ -136,7 +153,6 @@ assert.equal(
 );
 
 assert.equal(MAX_APOYOS_DIVISION, 4);
-assert.deepEqual([0, 1, 2, 3].map(calcularBonusTecnologico), [0, 20, 40, 80]);
 assert.deepEqual(
   [null, 0, 1, 2, 3].map(level => calcularReduccionLogistica({ reduccion_sup: 1 }, level)),
   [1, 1, 2, 3, 4]
@@ -254,7 +270,20 @@ const apoyoTecnologico = calcularEstadisticasDivision([
   { tipo_apoyo: 'hospital_campana', nivel_medicina_manual: 3 },
   { tipo_apoyo: 'mantenimiento', nivel_ingenieria_manual: 2 }
 ], catalogo);
-assert.equal(apoyoTecnologico.HP, 170);
+assert.equal(apoyoTecnologico.HP, 50);
+const fichaApoyosTecnologicos = crearFichaDivision(
+  { nombre_unidad: 'División tecnológica', pais_operador: 'Boreostia', tipo_unidad: 'Infantería' },
+  [{ tipo_regimiento: 'infanteria' }],
+  [
+    { tipo_apoyo: 'hospital_campana', nivel_medicina_manual: 3 },
+    { tipo_apoyo: 'mantenimiento', nivel_ingenieria_manual: 2 }
+  ],
+  catalogo
+);
+assert(fichaApoyosTecnologicos.ficha_unidad.batallones_apoyo.every(
+  apoyo => !Object.hasOwn(apoyo, 'hp_bonus_tecnologico')
+));
+assert.equal(fichaApoyosTecnologicos.NST.apoyos.length, 2);
 
 const apoyosGranGuerra = calcularEstadisticasDivision([
   { tipo_regimiento: 'infanteria' }

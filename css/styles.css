@@ -776,6 +776,36 @@ html[data-theme="prinz"] .opcion-modulo.modulo-investigado {
     font-size: 1.1em;
 }
 
+.resumen-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.resumen-nst {
+    background: white;
+    border: 2px solid #2d5a7b;
+    border-radius: 6px;
+    padding: 10px;
+}
+
+.resumen-nst ul {
+    list-style: none;
+    display: grid;
+    gap: 8px;
+}
+
+.resumen-nst li {
+    padding: 8px;
+    border-radius: 5px;
+    background: #f5f5f5;
+    font-size: 0.9em;
+}
+
+.resumen-nst li span {
+    color: #555;
+}
+
 .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -1739,6 +1769,13 @@ html[data-theme="prinz"] .output-panel {
     border-color: #506981;
 }
 
+html[data-theme="prinz"] .resumen-nst,
+html[data-theme="prinz"] .resumen-nst li {
+    background: #1d2631;
+    color: #f1f5f9;
+    border-color: #506981;
+}
+
 html[data-theme="prinz"] .enigma-subtitle,
 html[data-theme="prinz"] .output-header {
     color: #e2edf8;
@@ -1896,6 +1933,10 @@ html[data-theme="prinz"] .constructor-divisiones #apoyos-container .opcion-modul
 @media (min-width: 768px) {
     .constructor-divisiones .formulario {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .pagina-divisiones .resumen-layout {
+        grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+        align-items: start;
     }
 }
 

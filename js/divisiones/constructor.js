@@ -227,15 +227,7 @@ function calcularEstadisticasDivision(regimientos, apoyos, catalogo) {
         } else {
             suministros += numeroSeguro(tipo.sup_costo);
         }
-        const tecnologiaHp = apoyo.tipo_apoyo === 'hospital_campana'
-            ? 'medicina'
-            : apoyo.tipo_apoyo === 'mantenimiento'
-                ? 'ingenieria'
-                : null;
-        const bonusHpTecnologico = tecnologiaHp
-            ? calcularBonusTecnologico(obtenerNivelTecnologico(apoyo, tecnologiaHp).nivel)
-            : numeroSeguro(apoyo.hp_bonus_tecnologico);
-        hp += numeroSeguro(buffs.hp_bonus_base) + bonusHpTecnologico;
+        hp += numeroSeguro(buffs.hp_bonus_base);
         bonusMovimiento += numeroSeguro(buffs.mov_bonus_global);
 
         if (buffs.atk_trincheras) {
@@ -303,11 +295,83 @@ function calcularEstadisticasDivision(regimientos, apoyos, catalogo) {
     };
 }
 
+function calcularNSTDivision(regimientos, catalogo, apoyos = []) {
+    const niveles = new Map();
+    (regimientos || []).forEach((regimiento, indice) => {
+        const arma = regimiento.arma_equipada;
+        if (!arma) return;
+        const nivel = Math.max(0, Math.floor(numeroSeguro(arma.nivel_tech_tree)));
+        const tipo = catalogo?.regimientos_principales?.[regimiento.tipo_regimiento];
+        if (!tipo) return;
+        if (nivel <= 0) return;
+        const nombreArma = String(arma.nombre || arma.nombre_del_arma || 'Arma de infantería');
+        const clave = `${nivel}|${nombreArma}`;
+        if (!niveles.has(clave)) {
+            niveles.set(clave, {
+                arma: nombreArma,
+                nivel_tecnologico: nivel,
+                companias_afectadas: []
+            });
+        }
+        niveles.get(clave).companias_afectadas.push(
+            `Regimiento ${indice + 1} (${tipo.nombre || regimiento.tipo_regimiento})`
+        );
+    });
+
+    const armas = [...niveles.values()].sort((a, b) =>
+        b.nivel_tecnologico - a.nivel_tecnologico || a.arma.localeCompare(b.arma, 'es')
+    );
+
+    const apoyosTecnologicos = [];
+    (apoyos || []).forEach((apoyo, indice) => {
+        const tipo = catalogo?.batallones_apoyo?.[apoyo.tipo_apoyo];
+        if (!tipo) return;
+
+        let tecnologia = null;
+        let nivel = 0;
+        if (apoyo.tipo_apoyo === 'hospital_campana') {
+            tecnologia = 'Medicina moderna';
+            nivel = obtenerNivelTecnologico(apoyo, 'medicina').nivel;
+        } else if (apoyo.tipo_apoyo === 'mantenimiento') {
+            tecnologia = 'Ingeniería';
+            nivel = obtenerNivelTecnologico(apoyo, 'ingenieria').nivel;
+        } else if (apoyo.tipo_apoyo === 'logistica') {
+            tecnologia = 'Ingeniería';
+            const nivelIngenieria = nivelesInvestigacionDivision.ingenieria;
+            nivel = Number.isInteger(nivelIngenieria)
+                ? nivelIngenieria
+                : Math.floor(numeroSeguro(apoyo.nivel_ingenieria_manual));
+        }
+
+        nivel = Math.max(0, Math.min(3, Math.floor(numeroSeguro(nivel))));
+        if (!tecnologia || nivel <= 0) return;
+        apoyosTecnologicos.push({
+            compania_afectada: `Apoyo ${indice + 1} (${tipo.nombre || apoyo.tipo_apoyo})`,
+            tecnologia,
+            nivel_tecnologico: nivel
+        });
+    });
+
+    const todosLosNiveles = [
+        ...armas.map(entrada => entrada.nivel_tecnologico),
+        ...apoyosTecnologicos.map(entrada => entrada.nivel_tecnologico)
+    ];
+    return {
+        niveles_no_sumados: true,
+        nivel_mas_alto: todosLosNiveles.reduce((maximo, nivel) =>
+            Math.max(maximo, nivel), 0),
+        armas,
+        apoyos: apoyosTecnologicos
+    };
+}
+
 function crearFichaDivision(informacion, regimientos, apoyos, catalogo) {
     const estadisticas = calcularEstadisticasDivision(regimientos, apoyos, catalogo);
+    const NST = calcularNSTDivision(regimientos, catalogo, apoyos);
     return {
         titulo: informacion.nombre_unidad,
         version: '1920 (Gran Guerra)',
+        NST,
         ficha_unidad: {
             informacion_general: {
                 nombre_unidad: informacion.nombre_unidad,
@@ -347,9 +411,6 @@ function crearFichaDivision(informacion, regimientos, apoyos, catalogo) {
                 ...(['hospital_campana', 'mantenimiento'].includes(apoyo.tipo_apoyo)
                     ? {
                         nivel_tecnologico: obtenerNivelTecnologico(apoyo, apoyo.tipo_apoyo === 'hospital_campana' ? 'medicina' : 'ingenieria').nivel,
-                        hp_bonus_tecnologico: calcularBonusTecnologico(
-                            obtenerNivelTecnologico(apoyo, apoyo.tipo_apoyo === 'hospital_campana' ? 'medicina' : 'ingenieria').nivel
-                        ),
                         origen_nivel_tecnologico: obtenerNivelTecnologico(
                             apoyo,
                             apoyo.tipo_apoyo === 'hospital_campana' ? 'medicina' : 'ingenieria'
@@ -360,12 +421,6 @@ function crearFichaDivision(informacion, regimientos, apoyos, catalogo) {
         },
         estadisticas_acumuladas: estadisticas
     };
-}
-
-function calcularBonusTecnologico(nivel) {
-    const bonusPorNivel = [0, 20, 20, 40];
-    const nivelSeguro = Math.max(0, Math.min(3, Math.floor(numeroSeguro(nivel))));
-    return bonusPorNivel.slice(1, nivelSeguro + 1).reduce((total, bonus) => total + bonus, 0);
 }
 
 function obtenerNivelTecnologico(apoyo, tecnologia) {
@@ -467,7 +522,7 @@ function renderizarApoyos() {
             const nivel = obtenerNivelTecnologico(apoyo, tecnologia);
             extra = `<div class="campo"><label for="nivel-apoyo-${indice}">Nivel manual de ${nombreTecnologia} (0-3)</label>
                 <input id="nivel-apoyo-${indice}" type="number" min="0" max="3" step="1" value="${numeroSeguro(apoyo[`nivel_${tecnologia}_manual`])}" data-apoyo="${indice}" data-campo="nivel_${tecnologia}_manual" ${nivel.automatico ? 'disabled' : ''}>
-                <small>${nivel.automatico ? `Aplicando automáticamente nivel ${nivel.nivel} según las investigaciones del país.` : 'No hay nivel investigado disponible; se usa el nivel manual.'}</small>
+                <small>${nivel.automatico ? `Nivel ${nivel.nivel} registrado en NST; no modifica el HP acumulado.` : 'Nivel manual registrado en NST; no modifica el HP acumulado.'}</small>
             </div>`;
         } else if (apoyo.tipo_apoyo === 'antitanque') {
             extra = `<div class="campo"><label for="arma-antitanque-${indice}">Arma antitanque asignada</label>
@@ -515,6 +570,18 @@ function actualizarEstadisticas() {
     document.getElementById('habilidades-total').innerHTML = estadisticas.habilidades_especiales.length
         ? estadisticas.habilidades_especiales.map(habilidad => `<li>${escaparHtml(habilidad)}</li>`).join('')
         : '<li>Sin habilidades especiales</li>';
+    const NST = calcularNSTDivision(regimientosDivision, catalogoDivisiones, apoyosDivision);
+    const entradasNST = [
+        ...NST.armas.map(entrada =>
+            `<li><strong>${escaparHtml(entrada.arma)}</strong> · Nivel ${entrada.nivel_tecnologico}<br><span>${entrada.companias_afectadas.map(escaparHtml).join(', ')}</span></li>`
+        ),
+        ...NST.apoyos.map(entrada =>
+            `<li><strong>${escaparHtml(entrada.tecnologia)}</strong> · Nivel ${entrada.nivel_tecnologico}<br><span>${escaparHtml(entrada.compania_afectada)}</span></li>`
+        )
+    ];
+    document.getElementById('nst-lista').innerHTML = entradasNST.length
+        ? entradasNST.join('')
+        : '<li>Sin niveles tecnológicos asignados</li>';
 }
 
 function agregarRegimiento() {
@@ -739,7 +806,8 @@ if (typeof window !== 'undefined') {
         armasPersonalizadasAprobadas = modules
             .filter(module => module?.content && typeof module.content === 'object' && !Array.isArray(module.content))
             .map(module => {
-                const content = Object.fromEntries(fields
+                const normalizada = extraerArmasDivision(module.content)[0];
+                const content = normalizada || Object.fromEntries(fields
                     .filter(field => Object.hasOwn(module.content, field))
                     .map(field => [field, module.content[field]]));
                 return {
@@ -776,9 +844,9 @@ if (typeof document !== 'undefined') {
 if (typeof module !== 'undefined') {
     module.exports = {
         calcularEstadisticasDivision,
-        calcularBonusTecnologico,
         calcularReduccionLogistica,
         crearFichaDivision,
+        calcularNSTDivision,
         extraerArmasDivision,
         MAX_APOYOS_DIVISION
     };
