@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tinkes comunitarios - betaWorld</title>
+    <link rel="stylesheet" href="../css/styles.css">
+    <script src="../js/tema.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>betaWorld</h1>
+            <p>Tinkes comunitarios</p>
+            <nav class="nav-principal">
+                <a href="../index.html" class="nav-link">Inicio</a>
+            </nav>
+        </header>
+
+        <main>
+            <section class="seccion">
+                <h2>Publicar una sugerencia</h2>
+                <p class="inicio-descripcion">
+                    Elige el tipo de sugerencia. La página añadirá automáticamente su etiqueta
+                    y el número de publicación; no necesitas escribirlos.
+                </p>
+                <form id="formulario-tinke">
+                    <div class="formulario">
+                        <div class="campo">
+                            <label for="titulo-tinke">Título</label>
+                            <input id="titulo-tinke" name="title" maxlength="120" required placeholder="Resumen breve">
+                        </div>
+                        <div class="campo">
+                            <label for="categoria-tinke">Tipo de sugerencia</label>
+                            <select id="categoria-tinke" name="category" required>
+                                <option value="">Selecciona una categoría</option>
+                                <option value="templates">Para plantillas</option>
+                                <option value="modules">Para módulos</option>
+                                <option value="naval">Sugerencia naval</option>
+                                <option value="tank">Sugerencia de tanques</option>
+                                <option value="division">Armamento de división</option>
+                                <option value="general">General para la página</option>
+                                <option value="other">Otros</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="campo">
+                        <label for="sugerencia-tinke">Sugerencia</label>
+                        <textarea id="sugerencia-tinke" name="suggestion" rows="8" maxlength="10000" required placeholder="Describe tu propuesta"></textarea>
+                    </div>
+                    <p id="vista-etiqueta" class="inicio-descripcion" aria-live="polite">
+                        Selecciona un tipo para ver su código de etiqueta.
+                    </p>
+                    <p id="estado-publicacion" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+                    <div class="acciones">
+                        <button id="boton-publicar" class="btn btn-primary" type="submit">Enviar a revisión</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="seccion">
+                <h2>Sugerencias aprobadas</h2>
+                <p id="estado-aprobadas" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+                <div id="lista-tinkes-aprobados" class="opciones-modulo"></div>
+            </section>
+
+            <section class="seccion">
+                <button id="mostrar-acceso" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="acceso-moderacion">
+                    Acceso para moderadores
+                </button>
+                <div id="acceso-moderacion" hidden>
+                    <h2>Revisar sugerencias</h2>
+                    <form id="formulario-acceso">
+                        <div class="campo">
+                            <label for="clave-moderador">Clave de moderador</label>
+                            <input id="clave-moderador" name="moderator_key" type="password" autocomplete="off" required>
+                        </div>
+                        <div class="acciones">
+                            <button class="btn btn-primary" type="submit">Abrir cola de revisión</button>
+                        </div>
+                    </form>
+                </div>
+                <p id="estado-moderador" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+
+                <div id="panel-moderacion" hidden>
+                    <div class="acciones">
+                        <button id="cerrar-sesion" class="btn btn-secondary" type="button">Ocultar acciones</button>
+                    </div>
+                    <div id="lista-tinkes-pendientes" class="opciones-modulo"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+    <script type="module" src="../js/tinkes.js"></script>
+</body>
+</html>
