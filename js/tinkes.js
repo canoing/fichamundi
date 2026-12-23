@@ -2,7 +2,17 @@ import { supabase } from './supabase.js';
 
 const categoryDetails = {
     templates: { code: 9, label: 'Plantillas' },
+    templates_naval: { code: '91', label: 'Plantillas - naval' },
+    templates_tank: { code: '92', label: 'Plantillas - tanques' },
+    templates_division: { code: '93', label: 'Plantillas - armamento de división' },
+    templates_general: { code: '95', label: 'Plantillas - general' },
+    templates_other: { code: '96', label: 'Plantillas - otros' },
     modules: { code: 0, label: 'Módulos' },
+    modules_naval: { code: '01', label: 'Módulos - naval' },
+    modules_tank: { code: '02', label: 'Módulos - tanques' },
+    modules_division: { code: '03', label: 'Módulos - armamento de división' },
+    modules_general: { code: '05', label: 'Módulos - general' },
+    modules_other: { code: '06', label: 'Módulos - otros' },
     naval: { code: 1, label: 'Naval' },
     tank: { code: 2, label: 'Tanques' },
     division: { code: 3, label: 'Armamento de división' },
@@ -12,6 +22,7 @@ const categoryDetails = {
 
 const form = document.getElementById('formulario-tinke');
 const categorySelect = document.getElementById('categoria-tinke');
+const subcategorySelect = document.getElementById('subcategoria-tinke');
 const tagPreview = document.getElementById('vista-etiqueta');
 const publishStatus = document.getElementById('estado-publicacion');
 const publishButton = document.getElementById('boton-publicar');
@@ -47,12 +58,46 @@ function formatDate(value) {
     });
 }
 
+function getSelectedCategory() {
+    const category = categorySelect.value;
+    const subcategory = subcategorySelect.value;
+
+    if (category === 'templates' || category === 'modules') {
+        return subcategory === 'none' ? category : `${category}_${subcategory}`;
+    }
+    if (category === 'general') return subcategory === 'none' ? 'general' : '';
+    if (category === 'direct') return subcategory === 'none' ? '' : subcategory;
+    return '';
+}
+
+function updateCategoryPreview() {
+    const selectedCategory = getSelectedCategory();
+    const category = categoryDetails[selectedCategory];
+    tagPreview.textContent = category
+        ? `Código de categoría: ${category.code}. El número de publicación se asignará al enviar.`
+        : 'Selecciona una categoría general y una subsección válidas.';
+}
+
+function syncCategoryControls() {
+    const category = categorySelect.value;
+    subcategorySelect.disabled = category === 'general';
+    if (category === 'general') subcategorySelect.value = 'none';
+    updateCategoryPreview();
+}
+
 function renderTinkeCard(tinke, pending = false) {
     const card = createElement('article', undefined, 'opcion-modulo');
     const summary = createElement('div', undefined, 'opcion-modulo-resumen');
     const category = categoryDetails[tinke.category]?.label || 'Otros';
     summary.append(createElement('strong', tinke.tag));
-    summary.append(document.createTextNode(` · ${category} · ${formatDate(tinke.created_at)}`));
+    const statusLabels = {
+        pending: 'Pendiente',
+        approved: 'Aprobada',
+        rejected: 'Rechazada'
+    };
+    summary.append(document.createTextNode(
+        ` · ${category} · ${statusLabels[tinke.status] || tinke.status} · ${formatDate(tinke.created_at)}`
+    ));
     card.append(summary);
 
     const content = createElement('div', undefined, 'plantilla-contenido');
@@ -95,17 +140,16 @@ function renderTinkeCard(tinke, pending = false) {
 }
 
 async function loadApprovedTinkes() {
-    showStatus(approvedStatus, 'Cargando sugerencias aprobadas...');
+    showStatus(approvedStatus, 'Cargando sugerencias...');
     try {
         const { data, error } = await supabase
             .from('tinkes')
-            .select('id, tag, category, title, suggestion, created_at')
-            .eq('status', 'approved')
+            .select('id, tag, category, title, suggestion, status, created_at')
             .order('publication_number', { ascending: true });
         if (error) throw error;
         approvedList.replaceChildren();
         if (!data.length) {
-            approvedList.append(createElement('p', 'Todavía no hay sugerencias aprobadas.', 'inicio-descripcion'));
+            approvedList.append(createElement('p', 'Todavía no hay sugerencias.', 'inicio-descripcion'));
         } else {
             data.forEach(tinke => approvedList.append(renderTinkeCard(tinke)));
         }
@@ -132,26 +176,27 @@ async function loadPendingTinkes() {
     }
 }
 
-categorySelect.addEventListener('change', () => {
-    const category = categoryDetails[categorySelect.value];
-    tagPreview.textContent = category
-        ? `Código de categoría: ${category.code}. El número de publicación se asignará al enviar.`
-        : 'Selecciona un tipo para ver su código de etiqueta.';
-});
+categorySelect.addEventListener('change', syncCategoryControls);
+subcategorySelect.addEventListener('change', updateCategoryPreview);
 
 form.addEventListener('submit', async event => {
     event.preventDefault();
     publishButton.disabled = true;
     showStatus(publishStatus, 'Publicando sugerencia...');
     try {
+        const category = getSelectedCategory();
+        if (!category) {
+            showStatus(publishStatus, 'Selecciona una combinación válida de categoría y subsección.', true);
+            return;
+        }
         const { data, error } = await supabase.rpc('submit_tinke', {
             p_title: document.getElementById('titulo-tinke').value.trim(),
-            p_category: categorySelect.value,
+            p_category: category,
             p_suggestion: document.getElementById('sugerencia-tinke').value.trim()
         });
         if (error) throw error;
         form.reset();
-        tagPreview.textContent = 'Selecciona un tipo para ver su código de etiqueta.';
+        syncCategoryControls();
         showStatus(publishStatus, `Sugerencia enviada a revisión con la etiqueta ${data.tag}.`);
     } catch (error) {
         showStatus(publishStatus, `No se pudo publicar la sugerencia: ${error.message}`, true);
@@ -196,3 +241,4 @@ document.getElementById('cerrar-sesion').addEventListener('click', () => {
 });
 
 loadApprovedTinkes();
+syncCategoryControls();

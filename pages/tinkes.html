@@ -31,15 +31,22 @@
                             <input id="titulo-tinke" name="title" maxlength="120" required placeholder="Resumen breve">
                         </div>
                         <div class="campo">
-                            <label for="categoria-tinke">Tipo de sugerencia</label>
+                            <label for="categoria-tinke">Categoría general</label>
                             <select id="categoria-tinke" name="category" required>
-                                <option value="">Selecciona una categoría</option>
+                                <option value="">Selecciona una categoría general</option>
                                 <option value="templates">Para plantillas</option>
                                 <option value="modules">Para módulos</option>
-                                <option value="naval">Sugerencia naval</option>
-                                <option value="tank">Sugerencia de tanques</option>
-                                <option value="division">Armamento de división</option>
                                 <option value="general">General para la página</option>
+                                <option value="direct">Sugerencia directa</option>
+                            </select>
+                        </div>
+                        <div class="campo">
+                            <label for="subcategoria-tinke">Subsección</label>
+                            <select id="subcategoria-tinke" name="subcategory" required>
+                                <option value="none">Ninguna</option>
+                                <option value="naval">Naval</option>
+                                <option value="tank">Tanques</option>
+                                <option value="division">Armamento de división</option>
                                 <option value="other">Otros</option>
                             </select>
                         </div>
@@ -59,7 +66,8 @@
             </section>
 
             <section class="seccion">
-                <h2>Sugerencias aprobadas</h2>
+                <h2>Todas las sugerencias</h2>
+                <p class="inicio-descripcion">Las sugerencias son públicas. Su estado muestra si están pendientes, aprobadas o rechazadas.</p>
                 <p id="estado-aprobadas" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
                 <div id="lista-tinkes-aprobados" class="opciones-modulo"></div>
             </section>

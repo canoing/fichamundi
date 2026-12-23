@@ -469,9 +469,18 @@ create sequence if not exists public.tinkes_publication_seq;
 create table if not exists public.tinkes (
     id uuid primary key default gen_random_uuid(),
     category text not null
-        check (category in ('templates', 'modules', 'naval', 'tank', 'division', 'general', 'other')),
-    category_code smallint not null
-        check (category_code in (0, 1, 2, 3, 5, 6, 9)),
+        check (category in (
+            'templates', 'templates_naval', 'templates_tank', 'templates_division',
+            'templates_general', 'templates_other', 'modules', 'modules_naval',
+            'modules_tank', 'modules_division', 'modules_general', 'modules_other',
+            'naval', 'tank', 'division', 'general', 'other'
+        )),
+    category_code text not null
+        check (category_code in (
+            '9', '91', '92', '93', '95', '96',
+            '0', '01', '02', '03', '05', '06',
+            '1', '2', '3', '5', '6'
+        )),
     publication_number bigint not null unique
         default nextval('public.tinkes_publication_seq'),
     tag text not null unique,
@@ -482,16 +491,26 @@ create table if not exists public.tinkes (
     created_at timestamptz not null default now(),
     reviewed_at timestamptz,
     constraint tinkes_category_code_consistent check (
-        (category = 'templates' and category_code = 9)
-        or (category = 'modules' and category_code = 0)
-        or (category = 'naval' and category_code = 1)
-        or (category = 'tank' and category_code = 2)
-        or (category = 'division' and category_code = 3)
-        or (category = 'general' and category_code = 5)
-        or (category = 'other' and category_code = 6)
+        (category = 'templates' and category_code = '9')
+        or (category = 'templates_naval' and category_code = '91')
+        or (category = 'templates_tank' and category_code = '92')
+        or (category = 'templates_division' and category_code = '93')
+        or (category = 'templates_general' and category_code = '95')
+        or (category = 'templates_other' and category_code = '96')
+        or (category = 'modules' and category_code = '0')
+        or (category = 'modules_naval' and category_code = '01')
+        or (category = 'modules_tank' and category_code = '02')
+        or (category = 'modules_division' and category_code = '03')
+        or (category = 'modules_general' and category_code = '05')
+        or (category = 'modules_other' and category_code = '06')
+        or (category = 'naval' and category_code = '1')
+        or (category = 'tank' and category_code = '2')
+        or (category = 'division' and category_code = '3')
+        or (category = 'general' and category_code = '5')
+        or (category = 'other' and category_code = '6')
     ),
     constraint tinkes_tag_consistent check (
-        tag = category_code::text || '-' || lpad(publication_number::text, 6, '0')
+        tag = category_code || '-' || lpad(publication_number::text, 6, '0')
     ),
     constraint tinkes_review_fields_consistent check (
         (status = 'pending' and reviewed_at is null)
@@ -505,10 +524,10 @@ create index if not exists tinkes_status_publication_idx
 alter table public.tinkes enable row level security;
 revoke all on public.tinkes from public, anon, authenticated;
 
-drop policy if exists "Anyone can read approved tinkes" on public.tinkes;
-create policy "Anyone can read approved tinkes"
+drop policy if exists "Anyone can read tinkes" on public.tinkes;
+create policy "Anyone can read tinkes"
     on public.tinkes for select to anon, authenticated
-    using (status = 'approved');
+    using (true);
 
 grant select on public.tinkes to anon, authenticated;
 
@@ -523,31 +542,44 @@ security definer
 set search_path = ''
 as $$
 declare
-    category_code smallint;
+    category_code text;
     publication_number bigint;
     tinke_tag text;
     tinke_id uuid;
 begin
     if p_title is null or char_length(trim(p_title)) not between 1 and 120
        or p_suggestion is null or char_length(trim(p_suggestion)) not between 1 and 10000
-       or p_category is null or p_category not in (
-           'templates', 'modules', 'naval', 'tank', 'division', 'general', 'other'
+       or p_category is null        or p_category not in (
+           'templates', 'templates_naval', 'templates_tank', 'templates_division',
+           'templates_general', 'templates_other', 'modules', 'modules_naval',
+           'modules_tank', 'modules_division', 'modules_general', 'modules_other',
+           'naval', 'tank', 'division', 'general', 'other'
        ) then
         raise exception 'Invalid tinke title, category, or suggestion.' using errcode = '22023';
     end if;
 
     category_code := case p_category
-        when 'templates' then 9
-        when 'modules' then 0
-        when 'naval' then 1
-        when 'tank' then 2
-        when 'division' then 3
-        when 'general' then 5
-        when 'other' then 6
+        when 'templates' then '9'
+        when 'templates_naval' then '91'
+        when 'templates_tank' then '92'
+        when 'templates_division' then '93'
+        when 'templates_general' then '95'
+        when 'templates_other' then '96'
+        when 'modules' then '0'
+        when 'modules_naval' then '01'
+        when 'modules_tank' then '02'
+        when 'modules_division' then '03'
+        when 'modules_general' then '05'
+        when 'modules_other' then '06'
+        when 'naval' then '1'
+        when 'tank' then '2'
+        when 'division' then '3'
+        when 'general' then '5'
+        when 'other' then '6'
     end;
 
     publication_number := nextval('public.tinkes_publication_seq');
-    tinke_tag := category_code::text || '-' || lpad(publication_number::text, 6, '0');
+    tinke_tag := category_code || '-' || lpad(publication_number::text, 6, '0');
 
     insert into public.tinkes (
         category, category_code, publication_number, tag, title, suggestion
