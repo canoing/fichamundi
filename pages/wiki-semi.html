@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wiki SEMI de países - betaWorld</title>
+    <link rel="stylesheet" href="../css/styles.css">
+    <link rel="stylesheet" href="../css/investigaciones.css">
+    <link rel="stylesheet" href="../css/wiki-semi.css">
+    <script src="../js/tema.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header class="plegable-header">
+            <div class="header-barra">
+                <div class="header-titulo">
+                    <h1>betaWorld</h1>
+                    <p>Wiki SEMI de países</p>
+                </div>
+                <button class="menu-toggle" id="menu-toggle" aria-label="Abrir menú" aria-expanded="false">
+                    <span class="barra"></span>
+                    <span class="barra"></span>
+                    <span class="barra"></span>
+                </button>
+            </div>
+            <nav class="nav-principal" id="nav-menu">
+                <a href="../index.html" class="nav-link">Inicio</a>
+                <a href="wiki.html" class="nav-link">Wiki clásica</a>
+            </nav>
+        </header>
+
+        <main>
+            <section class="seccion">
+                <h2>Publicar país con mapa SEMI</h2>
+                <p class="inicio-descripcion">
+                    El cuadrado inicial representa el país. Usa «Dividir» para convertir un departamento
+                    en cuatro departamentos y crea la división administrativa que necesites.
+                </p>
+
+                <form id="formulario-semi">
+                    <div class="formulario">
+                        <div class="campo">
+                            <label for="nombre-pais-semi">Nombre del país</label>
+                            <input id="nombre-pais-semi" name="country" type="text" maxlength="100" required>
+                        </div>
+                        <div class="campo campo-ancho">
+                            <label for="contenido-pais-semi">Historia y publicación</label>
+                            <textarea id="contenido-pais-semi" name="content" rows="7" maxlength="10000" required
+                                placeholder="Historia, gobierno, cultura, relaciones internacionales..."></textarea>
+                        </div>
+                    </div>
+
+                    <details class="research-branch" open>
+                        <summary>Mapa territorial y slots</summary>
+                        <div class="semi-scale" id="semi-scale"></div>
+                        <div class="semi-grid-actions">
+                            <button type="button" class="btn btn-secondary" id="reiniciar-mapa">Reiniciar mapa</button>
+                            <span id="semi-map-status" role="status" aria-live="polite"></span>
+                        </div>
+                        <div id="semi-grid" class="semi-grid" aria-label="Mapa de departamentos"></div>
+                    </details>
+
+                    <details class="research-branch">
+                        <summary>Ideología y sistema de gobierno</summary>
+                        <div class="formulario">
+                            <div class="campo">
+                                <label for="mando-semi">Organización territorial</label>
+                                <select id="mando-semi" name="organization">
+                                    <option value="none">Sin beneficio especial</option>
+                                    <option value="central">Mando centralizado</option>
+                                    <option value="federal">Mando federal / descentralizado</option>
+                                </select>
+                            </div>
+                            <div class="campo">
+                                <label for="enfoque-semi">Enfoque económico</label>
+                                <select id="enfoque-semi" name="focus">
+                                    <option value="none">Sin enfoque</option>
+                                    <option value="financial">Financiero / Comercio libre</option>
+                                    <option value="industrial">Industrial / Economía planificada</option>
+                                    <option value="autarkic">Autárquico / Nacionalista</option>
+                                    <option value="militarist">Militarista / Garrison</option>
+                                </select>
+                            </div>
+                            <div class="campo campo-ancho">
+                                <label for="lore-semi">Personalización libre de Lore</label>
+                                <textarea id="lore-semi" name="lore" rows="3"
+                                    placeholder="Nombre del sistema, ventaja y debuff proporcional..."></textarea>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="research-branch">
+                        <summary>Tratados e inversión extranjera</summary>
+                        <div class="formulario">
+                            <div class="campo">
+                                <label for="tlc-nombre">Socio del TLC</label>
+                                <input id="tlc-nombre" type="text" maxlength="100" placeholder="Nombre del país">
+                            </div>
+                            <div class="campo">
+                                <label for="tlc-modulos">Módulos urbano-financieros del socio</label>
+                                <input id="tlc-modulos" type="number" min="0" max="999" value="0">
+                            </div>
+                            <div class="campo campo-ancho">
+                                <button type="button" class="btn btn-secondary" id="agregar-tlc">Añadir TLC</button>
+                            </div>
+                            <div class="campo">
+                                <label for="inversion-pib">PIB pactado de inversión extranjera</label>
+                                <input id="inversion-pib" name="foreign_investment" type="number" min="0" step="any"
+                                    value="0" placeholder="Miles de millones USD">
+                            </div>
+                        </div>
+                        <div id="lista-tlc" class="semi-treaties"></div>
+                    </details>
+
+                    <section class="semi-calculator" aria-live="polite">
+                        <h3>Cálculo nacional</h3>
+                        <dl class="wiki-economy-grid" id="semi-summary"></dl>
+                    </section>
+
+                    <details class="research-branch">
+                        <summary>Reglas SEMI aplicadas</summary>
+                        <div class="semi-rules">
+                            <p><strong>Densidad inversa:</strong> 1–10 departamentos permiten 8–10 slots (techo 80);
+                                11–20 permiten 5–6 (techo 100); 21–32 permiten 3–4 (techo 120);
+                                33+ permiten 2–3 (techo 140).</p>
+                            <p><strong>Niveles:</strong> ND1 x0.8, ND2 x1.0, ND3 x1.5.</p>
+                            <p><strong>Desbloqueo:</strong> abrir el slot n cuesta $3.000 M × n y tarda 9 meses.</p>
+                            <p><strong>Desarrollo:</strong> subir a ND2 cuesta $20.000 M / 6 meses;
+                                subir a ND3 cuesta $30.000 M / 12 meses.</p>
+                            <p><strong>Módulos:</strong> extractivo $2.000 M / 5 meses / +$1.000 M;
+                                industrial $4.000 M / 12 meses / +$1.500 M;
+                                urbano-financiero $5.000 M / 20 meses / +$2.500 M;
+                                especializado con coste, tiempo y PIB personalizados.</p>
+                            <p><strong>PIB:</strong> suma de valor base × multiplicador del departamento,
+                                más bonos de TLC y inversión pactada.</p>
+                            <p><strong>Gasto militar:</strong> 8% del PIB; el enfoque militarista eleva el límite a 10%.</p>
+                        </div>
+                    </details>
+
+                    <div class="acciones">
+                        <button id="publicar-semi" class="btn btn-primary" type="submit">Publicar país SEMI</button>
+                    </div>
+                </form>
+                <p id="estado-publicacion-semi" class="comprobante-modulos" role="status" aria-live="polite" hidden></p>
+            </section>
+
+            <section class="seccion">
+                <h2>Publicaciones SEMI</h2>
+                <div class="campo">
+                    <label for="buscar-semi">Buscar país</label>
+                    <input id="buscar-semi" type="search" placeholder="Nombre del país...">
+                </div>
+                <p id="estado-semi" role="status" aria-live="polite">Cargando publicaciones...</p>
+            </section>
+            <div id="articulos-semi" class="research-publications" aria-live="polite"></div>
+        </main>
+
+        <footer class="footer">
+            <p>betaWorld · Wiki SEMI de países</p>
+        </footer>
+    </div>
+    <script type="module" src="../js/wiki-semi.js"></script>
+</body>
+</html>

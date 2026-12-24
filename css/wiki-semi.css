@@ -1,0 +1,270 @@
+.semi-scale {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 10px;
+    margin: 12px 0;
+}
+
+.semi-scale-box {
+    border: 1px solid #b8cad8;
+    border-radius: 8px;
+    background: #f7fbff;
+    padding: 10px;
+}
+
+.semi-scale-box strong,
+.semi-scale-box span {
+    display: block;
+}
+
+.semi-grid-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 10px 0;
+}
+
+.semi-grid {
+    width: 100%;
+    min-height: 260px;
+    border: 2px dashed #5e8199;
+    border-radius: 10px;
+    padding: 8px;
+    background: #dceaf3;
+}
+
+.semi-department {
+    min-width: 0;
+    border: 2px solid #2d5a7b;
+    border-radius: 8px;
+    background: #fff;
+    padding: 10px;
+}
+
+.semi-department-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.semi-department-header input {
+    min-width: 0;
+    flex: 1;
+}
+
+.semi-department-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.semi-department-fields label {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 0.82em;
+    font-weight: 700;
+}
+
+.semi-slot-list {
+    display: grid;
+    gap: 6px;
+}
+
+.semi-slot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+    background: #edf4f8;
+    padding: 7px;
+}
+
+.semi-slot-number {
+    font-weight: 800;
+    color: #2d5a7b;
+}
+
+.semi-slot select {
+    width: 100%;
+}
+
+.semi-custom-module {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+    grid-column: 1 / -1;
+}
+
+.semi-slot > .inicio-descripcion {
+    grid-column: 1 / -1;
+}
+
+.semi-warning {
+    color: #9a2b20;
+    font-weight: 700;
+    font-size: 0.82em;
+}
+
+.semi-branch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    min-width: 0;
+}
+
+.semi-branch > .semi-department,
+.semi-branch > .semi-branch {
+    min-height: 180px;
+}
+
+.semi-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    min-height: 70px;
+}
+
+.semi-mini-department {
+    border: 1px solid #7895a9;
+    border-radius: 5px;
+    background: #f2f7fb;
+    padding: 5px;
+    font-size: 0.78em;
+    overflow-wrap: anywhere;
+}
+
+.semi-treaties {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.semi-treaty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border: 1px solid #b8cad8;
+    border-radius: 7px;
+    padding: 8px;
+}
+
+.semi-calculator {
+    border: 2px solid #2d5a7b;
+    border-radius: 8px;
+    padding: 12px;
+    margin: 12px 0;
+    background: #f8fbff;
+}
+
+.semi-rules {
+    display: grid;
+    gap: 7px;
+    padding-top: 8px;
+}
+
+.semi-post {
+    border: 2px solid #2d5a7b;
+    border-radius: 8px;
+    background: #fff;
+    padding: 12px;
+}
+
+.semi-post h3 {
+    margin-bottom: 6px;
+}
+
+.semi-post-content {
+    white-space: pre-wrap;
+    margin: 8px 0;
+}
+
+.semi-post-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 7px;
+    margin: 8px 0;
+}
+
+.semi-post-stat {
+    border-radius: 6px;
+    background: #edf4f8;
+    padding: 7px;
+}
+
+@media (max-width: 620px) {
+    .semi-branch {
+        grid-template-columns: 1fr;
+    }
+
+    .semi-department-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .semi-department-header input {
+        width: 100%;
+    }
+}
+
+html[data-theme="prinz"] .semi-scale-box,
+html[data-theme="prinz"] .semi-department,
+html[data-theme="prinz"] .semi-mini-department,
+html[data-theme="prinz"] .semi-treaty,
+html[data-theme="prinz"] .semi-post {
+    border-color: #496b8c;
+    background: #191f28;
+    color: #f1f5f9;
+}
+
+html[data-theme="prinz"] .semi-grid {
+    border-color: #496b8c;
+    background: #0c1118;
+}
+
+html[data-theme="prinz"] .semi-department {
+    border-color: #496b8c;
+}
+
+html[data-theme="prinz"] .semi-slot,
+html[data-theme="prinz"] .semi-post-stat {
+    background: #202c39;
+    color: #f1f5f9;
+}
+
+html[data-theme="prinz"] .semi-slot-number {
+    color: #b9dcff;
+}
+
+html[data-theme="prinz"] .semi-department input,
+html[data-theme="prinz"] .semi-department select,
+html[data-theme="prinz"] .semi-slot select,
+html[data-theme="prinz"] .semi-custom-module input,
+html[data-theme="prinz"] .semi-treaties input {
+    border-color: #596778;
+    background: #090d12;
+    color: #f1f5f9;
+}
+
+html[data-theme="prinz"] .semi-department input:focus,
+html[data-theme="prinz"] .semi-department select:focus,
+html[data-theme="prinz"] .semi-slot select:focus,
+html[data-theme="prinz"] .semi-custom-module input:focus {
+    background: #121a24;
+}
+
+html[data-theme="prinz"] .semi-calculator {
+    border-color: #496b8c;
+    background: #191f28;
+    color: #f1f5f9;
+}
+
+html[data-theme="prinz"] .semi-warning {
+    color: #ffb4a8;
+}
