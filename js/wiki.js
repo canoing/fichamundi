@@ -23,6 +23,12 @@ const economyFields = [
     ['secondary_heavy', 'Sector secundario pesado', 'sector'],
     ['tertiary_sector', 'Sector terciario', 'sector']
 ];
+const manualArmamentSections = [
+    ['naval', 'Naval', 'convoys', 'Convoyes', 0.5, '500 mil USD'],
+    ['aerial', 'Aérea', 'transport_aircraft', 'Aviones de transporte', 0.1, '100 mil USD'],
+    ['terrestrial', 'Terrestre', 'trucks', 'Camiones', 0.05, '50 mil USD']
+];
+const manualActiveSoldierPrice = 0.001;
 const sectorOptions = [
     ['', 'Sin especificar'],
     ['Bajo', 'Bajo'],
@@ -731,7 +737,7 @@ function renderArmamentInventory(parent, post, templates, allTemplatesLoaded = t
     section.append(createElement('h3', 'Armamento en servicio y presupuesto'));
     section.append(createElement(
         'p',
-        'Indica las unidades que posee el país. Puedes comprar barcos y aviones aprobados de otros países; aparecerán aquí, sin agregarse a «Armamento aprobado». No se incluyen tanques. El mantenimiento anual se estima en el 10% del precio original.',
+        'Indica las unidades que posee el país. Los convoyes cuestan 500 mil USD por unidad, los aviones de transporte 100 mil USD y los camiones 50 mil USD. Cada soldado activo cuesta 1 mil USD. Puedes comprar barcos y aviones aprobados de otros países; aparecerán aquí, sin agregarse a «Armamento aprobado». No se incluyen tanques. El mantenimiento anual se estima en el 10% del precio original.',
         'wiki-empty'
     ));
 
@@ -746,9 +752,58 @@ function renderArmamentInventory(parent, post, templates, allTemplatesLoaded = t
         && !Array.isArray(post.economy.armament_section_names)
         ? post.economy.armament_section_names
         : {};
+    const storedManualInventory = post.economy?.manual_armament_inventory
+        && typeof post.economy.manual_armament_inventory === 'object'
+        && !Array.isArray(post.economy.manual_armament_inventory)
+        ? post.economy.manual_armament_inventory
+        : {};
     const quantityInputs = [];
+    const manualQuantityInputs = [];
+    const manualSoldierInputs = [];
     const categoryGroups = new Map();
     let refreshTotals = () => {};
+
+    const manualSection = createElement('section', undefined, 'wiki-armament-category wiki-manual-armament');
+    manualSection.append(createElement('h4', 'Unidades y personal activo'));
+    manualArmamentSections.forEach(([category, categoryLabel, unitKey, unitLabel, , unitPriceLabel]) => {
+        const storedCategory = storedManualInventory[category]
+            && typeof storedManualInventory[category] === 'object'
+            && !Array.isArray(storedManualInventory[category])
+            ? storedManualInventory[category]
+            : {};
+        const group = createElement('div', undefined, 'wiki-manual-armament-group');
+        group.append(createElement('strong', categoryLabel));
+
+        const unitField = createElement('div', undefined, 'campo');
+        const unitLabelElement = createElement('label', `${unitLabel} (coste unitario: ${unitPriceLabel})`);
+        const unitInput = document.createElement('input');
+        unitInput.type = 'number';
+        unitInput.min = '0';
+        unitInput.step = '1';
+        unitInput.value = String(Math.max(0, Math.floor(Number(storedCategory[unitKey]) || 0)));
+        unitInput.setAttribute('aria-label', `${unitLabel} en ${categoryLabel}`);
+        unitLabelElement.append(unitInput);
+        unitField.append(unitLabelElement);
+
+        const soldiersField = createElement('div', undefined, 'campo');
+        const soldiersLabel = createElement('label', 'Soldados activos (coste unitario: 1 mil USD)');
+        const soldiersInput = document.createElement('input');
+        soldiersInput.type = 'number';
+        soldiersInput.min = '0';
+        soldiersInput.step = '1';
+        soldiersInput.value = String(Math.max(0, Math.floor(Number(storedCategory.active_soldiers) || 0)));
+        soldiersInput.setAttribute('aria-label', `Soldados activos en ${categoryLabel}`);
+        soldiersLabel.append(soldiersInput);
+        soldiersField.append(soldiersLabel);
+
+        group.append(unitField, soldiersField);
+        manualSection.append(group);
+        manualQuantityInputs.push({ input: unitInput, category, unitKey });
+        manualSoldierInputs.push({ input: soldiersInput, category });
+        unitInput.addEventListener('input', () => refreshTotals());
+        soldiersInput.addEventListener('input', () => refreshTotals());
+    });
+    form.append(manualSection);
 
     if (!allTemplatesLoaded) {
         form.append(createElement('p', 'No se pudo cargar el catálogo de armamento aprobado.', 'wiki-empty'));
@@ -959,6 +1014,17 @@ function renderArmamentInventory(parent, post, templates, allTemplatesLoaded = t
             if (quantity && template.price === null) unpricedCount += quantity;
             if (template.price !== null) priceTotal += quantity * template.price;
         });
+        manualQuantityInputs.forEach(({ input, category }) => {
+            const quantity = Math.max(0, Math.floor(Number(input.value) || 0));
+            const unitPrice = manualArmamentSections.find(
+                ([sectionCategory]) => sectionCategory === category
+            )?.[4] || 0;
+            priceTotal += quantity * unitPrice;
+        });
+        manualSoldierInputs.forEach(({ input }) => {
+            const quantity = Math.max(0, Math.floor(Number(input.value) || 0));
+            priceTotal += quantity * manualActiveSoldierPrice;
+        });
         const maintenance = priceTotal * 0.1;
         totalPrice.textContent = formatMillions(priceTotal);
         annualMaintenance.textContent = formatMillions(maintenance);
@@ -1003,12 +1069,30 @@ function renderArmamentInventory(parent, post, templates, allTemplatesLoaded = t
                     Math.floor(Number(input.value))
                 ])
             ]);
+            const updatedManualInventory = Object.fromEntries(manualArmamentSections.map(
+                ([category, , unitKey]) => {
+                    const unitInput = manualQuantityInputs.find(item =>
+                        item.category === category && item.unitKey === unitKey
+                    )?.input;
+                    const soldiersInput = manualSoldierInputs.find(
+                        item => item.category === category
+                    )?.input;
+                    return [category, {
+                        [unitKey]: Math.max(0, Math.floor(Number(unitInput?.value) || 0)),
+                        active_soldiers: Math.max(
+                            0,
+                            Math.floor(Number(soldiersInput?.value) || 0)
+                        )
+                    }];
+                }
+            ));
             const { data, error } = await (await getSupabaseClient())
                 .from('country_wiki_posts')
                 .update({
                     economy: {
                         ...(post.economy && typeof post.economy === 'object' ? post.economy : {}),
                         armament_inventory: updatedInventory,
+                        manual_armament_inventory: updatedManualInventory,
                         foreign_armament_template_ids: storedForeignIds,
                         armament_section_names: {
                             ...storedSectionNames,
